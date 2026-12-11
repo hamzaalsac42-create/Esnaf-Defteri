@@ -122,6 +122,7 @@ export interface DriveFileSummary {
 
 type PendingModal =
   | { type: 'close-period' }
+  | { type: 'reopen-period'; periodId: string; periodLabel: string }
   | { type: 'remove-person'; person: Person }
   | { type: 'remove-product'; product: Product }
   | { type: 'drive-enable-autosync' }
@@ -947,7 +948,7 @@ function formatGoogleAuthErrorMessage(err: unknown): string {
     code === 'auth/popup-closed-by-user' ||
     code === 'auth/cancelled-popup-request'
   ) {
-    return 'Google giriş penceresi tamamlanmadan kapatıldı. Tekrar deneyip Drive izinlerini onaylayın.';
+    return `Google giriş penceresi tamamlanmadan kapatıldı. Pencere içinde erişim/origin hatası aldıysanız Google Cloud Console Yetkili JavaScript kaynakları listesine "${origin}" adresini ekleyin ve test kullanıcısı iznini kontrol edin.`;
   }
   if (code === 'access_denied') {
     return 'Google giriş veya Drive erişim izni reddedildi. Tekrar deneyip gerekli izinleri onaylayın.';
@@ -1727,6 +1728,7 @@ function WorkspaceToolbar({
   activePeriod,
   onSelectPeriod,
   onRequestClosePeriod,
+  onRequestReopenPeriod,
   onRequestReopenOrStartPeriod,
   onExportExcel,
   onDownloadBackup,
@@ -1751,6 +1753,7 @@ function WorkspaceToolbar({
   activePeriod: Period;
   onSelectPeriod: (periodId: string) => void;
   onRequestClosePeriod: () => void;
+  onRequestReopenPeriod: () => void;
   onRequestReopenOrStartPeriod: () => void;
   onExportExcel: () => void;
   onDownloadBackup: () => void;
@@ -1837,16 +1840,26 @@ function WorkspaceToolbar({
                 <span>Dönemi Kapat & Yeni Döneme Devret</span>
               </button>
             ) : (
-              !hasAnyOpenPeriod && (
+              <>
                 <button
                   type="button"
-                  onClick={onRequestReopenOrStartPeriod}
+                  onClick={onRequestReopenPeriod}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap shrink-0 transition-colors hover:bg-emerald-100"
                 >
                   <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Yeni Dönem Aç</span>
+                  <span>Dönemi Aç</span>
                 </button>
-              )
+                {!hasAnyOpenPeriod && (
+                  <button
+                    type="button"
+                    onClick={onRequestReopenOrStartPeriod}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Yeni Dönem Aç</span>
+                  </button>
+                )}
+              </>
             )}
 
             <button
@@ -2161,6 +2174,7 @@ function LedgerWorkspace({
   onSelectPerson,
   onSetTodayProductQty,
   onClearTodayPerson,
+  onRequestReopenPeriod,
 }: {
   period: Period;
   products: Product[];
@@ -2169,6 +2183,7 @@ function LedgerWorkspace({
   onSelectPerson: (personId: string) => void;
   onSetTodayProductQty: (personId: string, productId: string, targetTodayQty: number) => void;
   onClearTodayPerson: (personId: string) => void;
+  onRequestReopenPeriod: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(
@@ -2236,9 +2251,19 @@ function LedgerWorkspace({
               <strong>{period.label}</strong> dönemi kapatılmıştır. Geçmiş aya ait tüm ürün girişleri salt okunur olarak korunmaktadır.
             </span>
           </div>
-          <span className="font-mono text-xs text-amber-800">
-            Kapanış: {period.closedAt ? formatDateTime(period.closedAt) : '—'}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-xs text-amber-800">
+              Kapanış: {period.closedAt ? formatDateTime(period.closedAt) : '—'}
+            </span>
+            <button
+              type="button"
+              onClick={onRequestReopenPeriod}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-50"
+            >
+              <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Dönemi Aç</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -2460,11 +2485,13 @@ function AccountsView({
   people,
   onUpdatePaidAmount,
   onTogglePersonClosed,
+  onRequestReopenPeriod,
 }: {
   period: Period;
   people: Person[];
   onUpdatePaidAmount: (personId: string, paidAmount: number) => void;
   onTogglePersonClosed: (personId: string) => void;
+  onRequestReopenPeriod: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<AccountFilterMode>('all');
@@ -2527,9 +2554,19 @@ function AccountsView({
               <strong>{period.label}</strong> dönemi kapatılmıştır. Ödemeler ve hesap durumları salt okunur olarak görüntülenmektedir.
             </span>
           </div>
-          <span className="font-mono text-xs text-amber-800">
-            Kapanış: {period.closedAt ? formatDateTime(period.closedAt) : '—'}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-xs text-amber-800">
+              Kapanış: {period.closedAt ? formatDateTime(period.closedAt) : '—'}
+            </span>
+            <button
+              type="button"
+              onClick={onRequestReopenPeriod}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-50"
+            >
+              <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Dönemi Aç</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -3245,11 +3282,13 @@ function HistoryView({
   period,
   people,
   onSelectPeriod,
+  onRequestReopenPeriod,
 }: {
   periods: Period[];
   period: Period;
   people: Person[];
   onSelectPeriod: (periodId: string) => void;
+  onRequestReopenPeriod: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null);
@@ -3312,11 +3351,22 @@ function HistoryView({
               </select>
             </div>
 
+            {isPeriodClosed && (
+              <button
+                type="button"
+                onClick={onRequestReopenPeriod}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-100"
+              >
+                <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Dönemi Aç</span>
+              </button>
+            )}
+
             {isPeriodClosed && openPeriod && (
               <button
                 type="button"
                 onClick={() => onSelectPeriod(openPeriod.id)}
-                className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-100"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
               >
                 Açık Döneme Dön ({openPeriod.label})
               </button>
@@ -4478,15 +4528,48 @@ export default function App() {
         productsSnapshot: snapshotProducts,
       };
 
-      const nextPeriod = createNextPeriodFrom(closedPeriod, prev.people, prev.products);
-      const updatedPeriods = prev.periods.map((p) =>
-        p.id === closedPeriod.id ? closedPeriod : p
-      );
+      const nextYm = getNextYearMonth(closedPeriod.year, closedPeriod.month);
+      const nextPeriodId = getPeriodId(nextYm.year, nextYm.month);
+      const existingNextPeriod = prev.periods.find((p) => p.id === nextPeriodId);
+
+      let finalPeriods: Period[];
+      let targetActivePeriodId: string;
+
+      if (existingNextPeriod) {
+        const refreshedAccounts: Record<string, PersonPeriodAccount> = {
+          ...existingNextPeriod.accounts,
+        };
+        for (const person of prev.people) {
+          const prevAccount = closedPeriod.accounts[person.id];
+          const totals = getAccountTotals(prevAccount);
+          const existingNextAccount =
+            refreshedAccounts[person.id] ?? createEmptyAccount(person.id, totals.remaining);
+          refreshedAccounts[person.id] = {
+            ...existingNextAccount,
+            carryOverBalance: totals.remaining,
+          };
+        }
+        finalPeriods = prev.periods.map((p) => {
+          if (p.id === closedPeriod.id) return closedPeriod;
+          if (p.id === existingNextPeriod.id) {
+            return { ...existingNextPeriod, accounts: refreshedAccounts };
+          }
+          return p;
+        });
+        targetActivePeriodId = existingNextPeriod.id;
+      } else {
+        const nextPeriod = createNextPeriodFrom(closedPeriod, prev.people, prev.products);
+        finalPeriods = [
+          ...prev.periods.map((p) => (p.id === closedPeriod.id ? closedPeriod : p)),
+          nextPeriod,
+        ];
+        targetActivePeriodId = nextPeriod.id;
+      }
 
       const nextState: AppState = {
         ...prev,
-        periods: [...updatedPeriods, nextPeriod],
-        activePeriodId: nextPeriod.id,
+        periods: finalPeriods,
+        activePeriodId: targetActivePeriodId,
       };
       saveAppState(nextState);
       return nextState;
@@ -4494,6 +4577,52 @@ export default function App() {
 
     setPendingModal(null);
     showToast('Dönem kapatıldı, veriler kilitlendi ve bakiyeler yeni aya devredildi.');
+  };
+
+  const handleConfirmReopenPeriod = (periodId: string) => {
+    let reopenedLabel = '';
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const target = prev.periods.find((p) => p.id === periodId);
+      if (!target || target.status !== 'closed') return prev;
+      reopenedLabel = target.label;
+
+      const unlockedAccounts: Record<string, PersonPeriodAccount> = {};
+      for (const [personId, acc] of Object.entries(target.accounts)) {
+        unlockedAccounts[personId] = {
+          ...acc,
+          isClosed: false,
+          closedAt: undefined,
+        };
+      }
+      for (const person of prev.people) {
+        if (!unlockedAccounts[person.id]) {
+          unlockedAccounts[person.id] = createEmptyAccount(person.id, 0);
+        }
+      }
+
+      const reopenedPeriod: Period = {
+        ...target,
+        status: 'open',
+        closedAt: undefined,
+        accounts: unlockedAccounts,
+      };
+
+      const nextState: AppState = {
+        ...prev,
+        periods: prev.periods.map((p) => (p.id === periodId ? reopenedPeriod : p)),
+        activePeriodId: periodId,
+      };
+      saveAppState(nextState);
+      return nextState;
+    });
+
+    setPendingModal(null);
+    if (reopenedLabel) {
+      showToast(
+        `${reopenedLabel} dönemi yeniden açıldı. Veri girişi ve düzenleme yapabilirsiniz.`
+      );
+    }
   };
 
   const handleStartNewPeriodIfNoneOpen = () => {
@@ -4646,6 +4775,13 @@ export default function App() {
         activePeriod={activePeriod}
         onSelectPeriod={handleSelectPeriod}
         onRequestClosePeriod={() => setPendingModal({ type: 'close-period' })}
+        onRequestReopenPeriod={() =>
+          setPendingModal({
+            type: 'reopen-period',
+            periodId: activePeriod.id,
+            periodLabel: activePeriod.label,
+          })
+        }
         onRequestReopenOrStartPeriod={handleStartNewPeriodIfNoneOpen}
         onExportExcel={() =>
           exportPeriodToExcel(activePeriod, appState.people, appState.products)
@@ -4698,6 +4834,13 @@ export default function App() {
             onSelectPerson={setSelectedPersonId}
             onSetTodayProductQty={handleSetTodayProductQty}
             onClearTodayPerson={handleClearTodayPerson}
+            onRequestReopenPeriod={() =>
+              setPendingModal({
+                type: 'reopen-period',
+                periodId: activePeriod.id,
+                periodLabel: activePeriod.label,
+              })
+            }
           />
         )}
 
@@ -4707,6 +4850,13 @@ export default function App() {
             people={appState.people}
             onUpdatePaidAmount={handleUpdatePaidAmount}
             onTogglePersonClosed={handleTogglePersonClosed}
+            onRequestReopenPeriod={() =>
+              setPendingModal({
+                type: 'reopen-period',
+                periodId: activePeriod.id,
+                periodLabel: activePeriod.label,
+              })
+            }
           />
         )}
 
@@ -4738,6 +4888,13 @@ export default function App() {
             period={activePeriod}
             people={appState.people}
             onSelectPeriod={handleSelectPeriod}
+            onRequestReopenPeriod={() =>
+              setPendingModal({
+                type: 'reopen-period',
+                periodId: activePeriod.id,
+                periodLabel: activePeriod.label,
+              })
+            }
           />
         )}
       </main>
@@ -4750,6 +4907,32 @@ export default function App() {
         confirmLabel="Dönemi Kapat ve Devret"
         tone="warning"
         onConfirm={handleConfirmClosePeriod}
+        onCancel={() => setPendingModal(null)}
+      />
+
+      <ConfirmModal
+        isOpen={pendingModal?.type === 'reopen-period'}
+        title="Kapalı Dönemi Yeniden Aç"
+        description={
+          pendingModal?.type === 'reopen-period'
+            ? `"${pendingModal.periodLabel}" dönemi yeniden veri girişine ve düzenlemeye açılacak, dönem içindeki kişi hesap kilitleri kaldırılacaktır. Düzenlemenizi bitirdikten sonra dönemi tekrar kapatarak sonraki aya devreden bakiyeleri güncelleyebilirsiniz.`
+            : ''
+        }
+        details={
+          pendingModal?.type === 'reopen-period'
+            ? [
+                { label: 'Açılacak Dönem', value: pendingModal.periodLabel },
+                { label: 'Durum', value: 'Veri girişi ve düzenleme açılacak' },
+              ]
+            : undefined
+        }
+        confirmLabel="Dönemi Aç"
+        tone="primary"
+        onConfirm={() => {
+          if (pendingModal?.type === 'reopen-period') {
+            handleConfirmReopenPeriod(pendingModal.periodId);
+          }
+        }}
         onCancel={() => setPendingModal(null)}
       />
 
