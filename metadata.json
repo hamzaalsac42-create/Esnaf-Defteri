@@ -1,0 +1,6 @@
+{
+  "name": "Esnaf Defteri",
+  "description": "Günlük ürün girişi, 50 kişilik cari hesap takibi, WhatsApp bakiye bildirimi, dönem devri ve Excel aktarım uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

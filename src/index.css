@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes alertFlash {
+  0%,
+  100% {
+    background-color: #dc2626;
+    box-shadow: 0 4px 18px rgba(220, 38, 38, 0.35);
+  }
+  50% {
+    background-color: #991b1b;
+    box-shadow: 0 4px 10px rgba(153, 27, 27, 0.25);
+  }
+}
+
+.animate-alert-flash {
+  animation: alertFlash 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-alert-flash {
+    animation: none;
+    background-color: #dc2626;
+  }
+}

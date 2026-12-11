@@ -1,0 +1,4856 @@
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  CloudOff,
+  Download,
+  Eraser,
+  FileJson,
+  FileSpreadsheet,
+  FolderOpen,
+  Lock,
+  LockOpen,
+  LogOut,
+  Mail,
+  MessageCircle,
+  Minus,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ChangeEvent,
+  FormEvent,
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import * as XLSX from 'xlsx';
+
+// ============================================================================
+// 1. TİPLER
+// ============================================================================
+
+export interface AuthUser {
+  email: string | null;
+  displayName?: string | null;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  price: number;
+  unit: string;
+  previousPrice?: number;
+  priceUpdatedAt?: string;
+}
+
+export interface Person {
+  id: string;
+  orderNo: number;
+  name: string;
+  phone: string;
+}
+
+export interface LedgerLogEntry {
+  id: string;
+  timestamp: string;
+  personId: string;
+  productId: string;
+  productName: string;
+  deltaQty: number;
+  unitPrice: number;
+  totalAmount: number;
+}
+
+export interface PersonPeriodAccount {
+  personId: string;
+  carryOverBalance: number;
+  quantities: Record<string, number>;
+  productsTotalAmount: number;
+  paidAmount: number;
+  isClosed: boolean;
+  closedAt?: string;
+  logs: LedgerLogEntry[];
+}
+
+export interface Period {
+  id: string;
+  label: string;
+  year: number;
+  month: number;
+  status: 'open' | 'closed';
+  createdAt: string;
+  closedAt?: string;
+  accounts: Record<string, PersonPeriodAccount>;
+  productsSnapshot: Product[];
+}
+
+export interface AppState {
+  products: Product[];
+  people: Person[];
+  periods: Period[];
+  activePeriodId: string;
+  lastSavedAt: string;
+  saveCount: number;
+  rosterVersion?: number;
+  catalogVersion?: number;
+  authorizedEmails?: string[];
+}
+
+export type ActiveTab = 'ledger' | 'accounts' | 'people' | 'products' | 'history';
+
+export interface DriveFileSummary {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+}
+
+type PendingModal =
+  | { type: 'close-period' }
+  | { type: 'remove-person'; person: Person }
+  | { type: 'remove-product'; product: Product }
+  | { type: 'drive-enable-autosync' }
+  | { type: 'drive-manual-save' }
+  | { type: 'drive-new-snapshot' }
+  | null;
+
+// ============================================================================
+// 2. BAŞLANGIÇ VERİLERİ VE 15'İNDEN 15'İNE DÖNEM HESAPLAMALARI
+// ============================================================================
+
+const TURKISH_MONTHS = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+];
+
+const INITIAL_PRODUCTS: Product[] = [
+  { id: 'prod-1', name: 'FİŞ', price: 750, unit: 'Adet' },
+  { id: 'prod-2', name: 'KAVURMA', price: 150, unit: 'Porsiyon' },
+  { id: 'prod-3', name: 'SUCUK', price: 120, unit: 'Porsiyon' },
+  { id: 'prod-4', name: 'TOST', price: 80, unit: 'Adet' },
+  { id: 'prod-5', name: 'MEYVELİ SODA', price: 25, unit: 'Şişe' },
+  { id: 'prod-6', name: 'DÖNER', price: 80, unit: 'Porsiyon' },
+  { id: 'prod-7', name: 'KÖFTE', price: 100, unit: 'Porsiyon' },
+  { id: 'prod-8', name: 'KOLA', price: 30, unit: 'Kutu' },
+  { id: 'prod-9', name: 'SU', price: 10, unit: 'Şişe' },
+  { id: 'prod-10', name: 'AYRAN', price: 15, unit: 'Adet' },
+  { id: 'prod-11', name: 'SADE SODA', price: 15, unit: 'Şişe' },
+  { id: 'prod-12', name: 'FOTOKOPİ', price: 5, unit: 'Sayfa' },
+];
+
+const CURRENT_CATALOG_VERSION = 2;
+
+const INITIAL_PEOPLE_DATA: { name: string; phone: string }[] = [
+  { name: 'AHMET ÇELİK', phone: '5063321813' },
+  { name: 'ALİ ÇATAK', phone: '5059127251' },
+  { name: 'ALİ RIZA ARIK', phone: '5424390842' },
+  { name: 'BEHZAT CEYLAN', phone: '5058455075' },
+  { name: 'BEKİR FURKANCAN', phone: '5346735798' },
+  { name: 'CANSU ERSOY', phone: '5541346754' },
+  { name: 'EMİNE BİLGE ÜNSAL', phone: '5069723862' },
+  { name: 'ERDİNÇ MAKAS', phone: '5544147262' },
+  { name: 'FATİH KISMET', phone: '5384838025' },
+  { name: 'FATİH YETİŞ', phone: '5375169300' },
+  { name: 'H. OSMAN HARMANKAYA', phone: '5439136254' },
+  { name: 'HAKAN CENGİZ', phone: '5372249466' },
+  { name: 'İBRAHİM BUĞDAYCI', phone: '5075235418' },
+  { name: 'İBRAHİM ÖNCEL', phone: '5057409798' },
+  { name: 'KADİR KÜÇÜK', phone: '5335126690' },
+  { name: 'KAYMAKAM', phone: '0000000000' },
+  { name: 'KAYMAKAM BEY', phone: '5075504979' },
+  { name: 'KEMAL AKKUŞ', phone: '5303400918' },
+  { name: 'KORUMA OSMAN', phone: '5075504979' },
+  { name: 'KORUMA RAMAZAN', phone: '5413272641' },
+  { name: 'MEHMET KAYA', phone: '5352108318' },
+  { name: 'MEHMET TÜRKOĞLU', phone: '5054018541' },
+  { name: 'MEHMET YILMAZ', phone: '5353315284' },
+  { name: 'MELEK İNCE', phone: '5052882223' },
+  { name: 'MUSA TOKLU', phone: '5427299142' },
+  { name: 'MUSTAFA HARMANKAYA', phone: '5364901915' },
+  { name: 'MUSTAFA KÜÇÜK', phone: '0000000000' },
+  { name: 'MUSTAFA SARI', phone: '5464841852' },
+  { name: 'NAZIM ERTÜRK', phone: '5448665267' },
+  { name: 'NEŞE USLU', phone: '5368529460' },
+  { name: 'OĞUZ PEKGÖZ', phone: '5422364442' },
+  { name: 'OKAN ESMER', phone: '5398576535' },
+  { name: 'OKAN ÖZPULAT', phone: '5070856676' },
+  { name: 'ÖZGE YENİLMEZ', phone: '5068803525' },
+  { name: 'ÖZLEM BOSTANCI', phone: '5064929460' },
+  { name: 'RAHİME ERTEN', phone: '5050246496' },
+  { name: 'REMZİ TURHAN', phone: '5054560603' },
+  { name: 'RIFAT KELEŞ', phone: '5453981417' },
+  { name: 'SALİH AKKURT', phone: '5455283195' },
+  { name: 'SEMANUR UĞURLUOĞLU', phone: '5458053039' },
+  { name: 'SUZAN ÖZTÜRK', phone: '5071524374' },
+  { name: 'SÜLEYMAN BİÇER', phone: '5058924027' },
+  { name: 'SÜLEYMAN KIZIL', phone: '5443694043' },
+  { name: 'SÜNDÜZ YALÇIN', phone: '5444376214' },
+  { name: 'TUĞBA ÖZEN', phone: '5438971732' },
+  { name: 'UMUT UTKU', phone: '5428984261' },
+  { name: 'VEDAT ER', phone: '5457297113' },
+  { name: 'YUNUS BEY', phone: '5554910223' },
+];
+
+const CURRENT_ROSTER_VERSION = 2;
+
+function createInitialPeople(): Person[] {
+  return INITIAL_PEOPLE_DATA.map((item, idx) => ({
+    id: `person-${idx + 1}`,
+    orderNo: idx + 1,
+    name: item.name,
+    phone: item.phone,
+  }));
+}
+
+function createEmptyAccount(personId: string, carryOverBalance = 0): PersonPeriodAccount {
+  return {
+    personId,
+    carryOverBalance,
+    quantities: {},
+    productsTotalAmount: 0,
+    paidAmount: 0,
+    isClosed: false,
+    logs: [],
+  };
+}
+
+function getNextYearMonth(year: number, month: number): { year: number; month: number } {
+  if (month === 12) {
+    return { year: year + 1, month: 1 };
+  }
+  return { year, month: month + 1 };
+}
+
+function getPeriodLabel(year: number, month: number): string {
+  return `15 ${TURKISH_MONTHS[month - 1]} ${year}`;
+}
+
+function getPeriodId(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, '0')}-15`;
+}
+
+function getCurrentCycleYearMonth(date: Date = new Date()): {
+  year: number;
+  month: number;
+} {
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  if (day > 15) {
+    return getNextYearMonth(year, month);
+  }
+  return { year, month };
+}
+
+function createInitialState(): AppState {
+  const now = new Date();
+  const { year, month } = getCurrentCycleYearMonth(now);
+  const periodId = getPeriodId(year, month);
+  const people = createInitialPeople();
+  const accounts: Record<string, PersonPeriodAccount> = {};
+
+  for (const person of people) {
+    accounts[person.id] = createEmptyAccount(person.id, 0);
+  }
+
+  const initialPeriod: Period = {
+    id: periodId,
+    label: getPeriodLabel(year, month),
+    year,
+    month,
+    status: 'open',
+    createdAt: now.toISOString(),
+    accounts,
+    productsSnapshot: [...INITIAL_PRODUCTS],
+  };
+
+  return {
+    products: [...INITIAL_PRODUCTS],
+    people,
+    periods: [initialPeriod],
+    activePeriodId: periodId,
+    lastSavedAt: now.toISOString(),
+    saveCount: 1,
+    rosterVersion: CURRENT_ROSTER_VERSION,
+    catalogVersion: CURRENT_CATALOG_VERSION,
+    authorizedEmails: [PRIMARY_OWNER_EMAIL],
+  };
+}
+
+// ============================================================================
+// 3. FORMATLAYICILAR VE HESAPLAMA YARDIMCILARI
+// ============================================================================
+
+function formatCurrency(amount: number): string {
+  return (
+    new Intl.NumberFormat('tr-TR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount) + ' TL'
+  );
+}
+
+function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('tr-TR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(date);
+}
+
+function normalizeTurkishPhone(rawPhone: string): string | null {
+  const digits = rawPhone.replace(/\D/g, '');
+  if (!digits || /^0+$/.test(digits)) return null;
+
+  if (digits.length === 10 && digits.startsWith('5')) {
+    return `90${digits}`;
+  }
+  if (digits.length === 11 && digits.startsWith('05')) {
+    return `9${digits}`;
+  }
+  if (digits.length === 12 && digits.startsWith('905')) {
+    return digits;
+  }
+  if (digits.length >= 10) {
+    return digits;
+  }
+  return null;
+}
+
+function buildWhatsAppMessage(remainingBalance: number): string {
+  return `Bu ayki hesabınız ${formatCurrency(remainingBalance)} tutar.`;
+}
+
+function buildWhatsAppUrl(phone: string, remainingBalance: number): string | null {
+  const normalized = normalizeTurkishPhone(phone);
+  if (!normalized) return null;
+  const text = encodeURIComponent(buildWhatsAppMessage(remainingBalance));
+  return `https://wa.me/${normalized}?text=${text}`;
+}
+
+function getAccountTotals(account?: PersonPeriodAccount): {
+  carryOver: number;
+  productsTotal: number;
+  grossTotal: number;
+  paid: number;
+  remaining: number;
+} {
+  if (!account) {
+    return {
+      carryOver: 0,
+      productsTotal: 0,
+      grossTotal: 0,
+      paid: 0,
+      remaining: 0,
+    };
+  }
+  const carryOver = account.carryOverBalance || 0;
+  const productsTotal = account.productsTotalAmount || 0;
+  const grossTotal = carryOver + productsTotal;
+  const paid = account.paidAmount || 0;
+  const remaining = grossTotal - paid;
+  return { carryOver, productsTotal, grossTotal, paid, remaining };
+}
+
+function getLocalDateKey(dateInput: Date | string = new Date()): string {
+  const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getAccountTodayStats(account?: PersonPeriodAccount): {
+  todayAmount: number;
+  todayQuantities: Record<string, number>;
+} {
+  if (!account || !account.logs || account.logs.length === 0) {
+    return { todayAmount: 0, todayQuantities: {} };
+  }
+  const todayKey = getLocalDateKey(new Date());
+  let todayAmount = 0;
+  const todayQuantities: Record<string, number> = {};
+
+  for (const log of account.logs) {
+    if (getLocalDateKey(log.timestamp) === todayKey) {
+      todayAmount += log.totalAmount;
+      todayQuantities[log.productId] =
+        (todayQuantities[log.productId] ?? 0) + log.deltaQty;
+    }
+  }
+
+  return { todayAmount, todayQuantities };
+}
+
+// ============================================================================
+// 4. YEREL DEPOLAMA, YEDEKLEME VE EXCEL AKTARIMI
+// ============================================================================
+
+const STORAGE_KEY = 'esnaf_defteri_state_v1';
+const PRIMARY_OWNER_EMAIL = 'hamza.alsac42@gmail.com';
+
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+function getAuthorizedEmails(state?: Pick<AppState, 'authorizedEmails'> | null): string[] {
+  const set = new Set<string>([PRIMARY_OWNER_EMAIL]);
+  for (const email of state?.authorizedEmails ?? []) {
+    const normalized = normalizeEmail(email);
+    if (normalized) set.add(normalized);
+  }
+  return Array.from(set);
+}
+
+function isEmailAuthorized(email: string | null | undefined, state?: AppState | null): boolean {
+  if (!email) return false;
+  const normalized = normalizeEmail(email);
+  if (normalized === PRIMARY_OWNER_EMAIL) return true;
+
+  if (state) {
+    return getAuthorizedEmails(state).includes(normalized);
+  }
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AppState>;
+      return getAuthorizedEmails(parsed).includes(normalized);
+    }
+  } catch {
+    // Ignore localStorage parse failures
+  }
+  return false;
+}
+
+function normalizeAndMigrateState(parsed: AppState): {
+  state: AppState;
+  changed: boolean;
+} {
+  const needsRosterMigration = (parsed.rosterVersion ?? 1) < CURRENT_ROSTER_VERSION;
+  const needsCatalogMigration = (parsed.catalogVersion ?? 1) < CURRENT_CATALOG_VERSION;
+  const nextPeople = needsRosterMigration ? createInitialPeople() : parsed.people;
+  const nextProducts = needsCatalogMigration ? [...INITIAL_PRODUCTS] : parsed.products;
+
+  let activePeriodId = parsed.activePeriodId;
+  const migratedPeriods = parsed.periods.map((period) => {
+    let updatedPeriod = period;
+    if (period.label.includes(' - ')) {
+      const next = getNextYearMonth(period.year, period.month);
+      const nextId = getPeriodId(next.year, next.month);
+      if (activePeriodId === period.id) {
+        activePeriodId = nextId;
+      }
+      updatedPeriod = {
+        ...updatedPeriod,
+        id: nextId,
+        year: next.year,
+        month: next.month,
+        label: getPeriodLabel(next.year, next.month),
+      };
+    } else if (!period.label.startsWith('15 ')) {
+      updatedPeriod = {
+        ...updatedPeriod,
+        label: getPeriodLabel(period.year, period.month),
+      };
+    }
+
+    if (needsRosterMigration) {
+      const accounts = { ...updatedPeriod.accounts };
+      for (const person of nextPeople) {
+        if (!accounts[person.id]) {
+          accounts[person.id] = createEmptyAccount(person.id, 0);
+        }
+      }
+      updatedPeriod = {
+        ...updatedPeriod,
+        accounts,
+      };
+    }
+
+    if (needsCatalogMigration && updatedPeriod.status === 'open') {
+      updatedPeriod = {
+        ...updatedPeriod,
+        productsSnapshot: [...INITIAL_PRODUCTS],
+      };
+    }
+
+    return updatedPeriod;
+  });
+
+  const authorizedEmails = getAuthorizedEmails(parsed);
+
+  const migratedState: AppState = {
+    ...parsed,
+    products: nextProducts,
+    people: nextPeople,
+    activePeriodId,
+    periods: migratedPeriods,
+    rosterVersion: CURRENT_ROSTER_VERSION,
+    catalogVersion: CURRENT_CATALOG_VERSION,
+    authorizedEmails,
+  };
+
+  return {
+    state: migratedState,
+    changed: needsRosterMigration || needsCatalogMigration,
+  };
+}
+
+function loadAppState(): AppState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const seeded = createInitialState();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as AppState;
+    if (
+      !parsed ||
+      !Array.isArray(parsed.products) ||
+      !Array.isArray(parsed.people) ||
+      !Array.isArray(parsed.periods) ||
+      parsed.periods.length === 0
+    ) {
+      return createInitialState();
+    }
+
+    const { state: migratedState, changed } = normalizeAndMigrateState(parsed);
+    if (changed) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(migratedState));
+    }
+
+    return migratedState;
+  } catch {
+    return createInitialState();
+  }
+}
+
+function saveAppState(state: AppState): { savedAt: string; saveCount: number } {
+  const now = new Date().toISOString();
+  const nextSaveCount = (state.saveCount || 0) + 1;
+  const payload: AppState = {
+    ...state,
+    lastSavedAt: now,
+    saveCount: nextSaveCount,
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  return { savedAt: now, saveCount: nextSaveCount };
+}
+
+function downloadJsonBackup(state: AppState): void {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `esnaf-defteri-yedek-${dateStamp}.json`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function exportPeriodToExcel(period: Period, people: Person[], activeProducts: Product[]): void {
+  const baseProducts =
+    period.status === 'closed' && period.productsSnapshot.length > 0
+      ? period.productsSnapshot
+      : activeProducts;
+
+  const products: Product[] = [...baseProducts];
+  const seenIds = new Set(products.map((p) => p.id));
+
+  for (const acc of Object.values(period.accounts)) {
+    for (const log of acc.logs || []) {
+      if (!seenIds.has(log.productId)) {
+        seenIds.add(log.productId);
+        products.push({
+          id: log.productId,
+          name: `${log.productName} (Silinen)`,
+          price: log.unitPrice,
+          unit: 'Adet',
+        });
+      }
+    }
+  }
+
+  const summaryRows = people.map((person) => {
+    const account = period.accounts[person.id];
+    const totals = getAccountTotals(account);
+
+    const row: Record<string, string | number> = {
+      'Sıra No': person.orderNo,
+      'Ad Soyad': person.name,
+      Telefon: person.phone || '-',
+      'Devreden Bakiye (TL)': Number(totals.carryOver.toFixed(2)),
+      'Dönem Ürün Tutarı (TL)': Number(totals.productsTotal.toFixed(2)),
+      'Toplam Hesap (TL)': Number(totals.grossTotal.toFixed(2)),
+      'Ödenen Tutar (TL)': Number(totals.paid.toFixed(2)),
+      'Kalan Bakiye (TL)': Number(totals.remaining.toFixed(2)),
+      Durum: period.status === 'closed' || account?.isClosed ? 'Kapalı' : 'Açık',
+    };
+
+    for (const product of products) {
+      row[`${product.name} (${product.unit})`] = account?.quantities[product.id] ?? 0;
+    }
+
+    return row;
+  });
+
+  const personMap = new Map(people.map((p) => [p.id, p]));
+  const allLogs = Object.values(period.accounts)
+    .flatMap((acc) => acc.logs || [])
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+  const logRows = allLogs.map((log) => ({
+    'Tarih / Saat': formatDateTime(log.timestamp),
+    Kişi: personMap.get(log.personId)?.name ?? log.personId,
+    Ürün: log.productName,
+    'Değişim Adedi': log.deltaQty,
+    'Birim Fiyat (TL)': Number(log.unitPrice.toFixed(2)),
+    'Tutar (TL)': Number(log.totalAmount.toFixed(2)),
+  }));
+
+  const productRows = products.map((product, index) => ({
+    Sıra: index + 1,
+    'Ürün Adı': product.name,
+    Birim: product.unit,
+    'Birim Fiyat (TL)': Number(product.price.toFixed(2)),
+  }));
+
+  const workbook = XLSX.utils.book_new();
+
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Cari Hesap Özeti');
+
+  const logSheet = XLSX.utils.json_to_sheet(
+    logRows.length > 0
+      ? logRows
+      : [{ Bilgi: 'Bu dönem için henüz ürün girişi kaydı bulunmamaktadır.' }]
+  );
+  XLSX.utils.book_append_sheet(workbook, logSheet, 'İşlem Geçmişi');
+
+  const productSheet = XLSX.utils.json_to_sheet(productRows);
+  XLSX.utils.book_append_sheet(workbook, productSheet, 'Ürün Fiyatları');
+
+  XLSX.writeFile(workbook, `esnaf-defteri-${period.id}.xlsx`);
+}
+
+// ============================================================================
+// 5. GOOGLE OAUTH & GOOGLE DRIVE REST V3 SERVİSİ
+// ============================================================================
+
+const GOOGLE_OAUTH_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  '369672237023-c1n07qpv0mqp3ida1c5mlj6lbffk71c0.apps.googleusercontent.com';
+
+const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const SCOPES = [
+  DRIVE_FILE_SCOPE,
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile',
+];
+const PRIMARY_DRIVE_FILE_NAME = 'esnaf-defteri-kayit.json';
+
+interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  scope?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisClientError {
+  type?: string;
+  message?: string;
+}
+
+interface GisTokenClient {
+  requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient: (config: {
+            client_id: string;
+            scope: string;
+            callback: (response: GisTokenResponse) => void;
+            error_callback?: (error: GisClientError) => void;
+          }) => GisTokenClient;
+          hasGrantedAllScopes?: (
+            tokenResponse: GisTokenResponse,
+            firstScope: string,
+            ...restScopes: string[]
+          ) => boolean;
+          revoke?: (token: string, done?: () => void) => void;
+        };
+      };
+    };
+  }
+}
+
+let cachedAccessToken: string | null = null;
+let tokenExpiresAt = 0;
+
+function ensureGoogleIdentityLoaded(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Tarayıcı ortamı bulunamadı.'));
+  }
+  if (window.google?.accounts?.oauth2) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src*="accounts.google.com/gsi/client"]'
+    );
+    let settled = false;
+
+    const finishSuccess = () => {
+      if (settled) return;
+      if (window.google?.accounts?.oauth2) {
+        settled = true;
+        window.clearTimeout(timeoutId);
+        window.clearInterval(pollId);
+        resolve();
+      }
+    };
+
+    const finishError = (reason: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeoutId);
+      window.clearInterval(pollId);
+      reject(new Error(reason));
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      finishError(
+        'Google giriş servisi (accounts.google.com) yüklenemedi. İnternet bağlantınızı ve reklam engelleyici ayarlarınızı kontrol edin.'
+      );
+    }, 10000);
+
+    const pollId = window.setInterval(finishSuccess, 100);
+
+    if (existingScript) {
+      existingScript.addEventListener('load', finishSuccess, { once: true });
+      existingScript.addEventListener(
+        'error',
+        () => finishError('Google giriş betiği yüklenirken ağ hatası oluştu.'),
+        { once: true }
+      );
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = finishSuccess;
+    script.onerror = () =>
+      finishError('Google giriş betiği yüklenirken ağ hatası oluştu.');
+    document.head.appendChild(script);
+  });
+}
+
+async function fetchGoogleUserProfile(accessToken: string): Promise<AuthUser> {
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    throw new Error('Google hesap bilgileri doğrulanamadı.');
+  }
+  const data = (await res.json()) as {
+    email?: string;
+    name?: string;
+    email_verified?: boolean;
+  };
+  if (!data.email || data.email_verified === false) {
+    throw new Error('Doğrulanmış Gmail adresi alınamadı.');
+  }
+  return {
+    email: data.email,
+    displayName: data.name ?? null,
+  };
+}
+
+function revokeGoogleTokenQuietly(token: string | null): void {
+  if (!token) return;
+  try {
+    window.google?.accounts?.oauth2?.revoke?.(token, () => {});
+  } catch {
+    // Ignore revoke failures on sign-out
+  }
+}
+
+async function googleSignIn(): Promise<{
+  user: AuthUser;
+  accessToken: string;
+} | null> {
+  await ensureGoogleIdentityLoaded();
+
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google OAuth istemcisi başlatılamadı.');
+  }
+
+  const tokenResponse = await new Promise<GisTokenResponse>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
+      client_id: GOOGLE_OAUTH_CLIENT_ID,
+      scope: SCOPES.join(' '),
+      callback: (response) => {
+        if (response.error) {
+          const err = new Error(response.error_description || response.error) as Error & {
+            code?: string;
+          };
+          err.code = response.error;
+          reject(err);
+          return;
+        }
+        resolve(response);
+      },
+      error_callback: (error) => {
+        const err = new Error(error.message || error.type || 'Google giriş penceresi hatası') as Error & {
+          code?: string;
+        };
+        err.code = error.type;
+        reject(err);
+      },
+    });
+
+    client.requestAccessToken({ prompt: 'select_account consent' });
+  });
+
+  if (!tokenResponse.access_token) {
+    throw new Error('Google Drive erişim jetonu alınamadı.');
+  }
+
+  const hasDriveScope = oauth2.hasGrantedAllScopes
+    ? oauth2.hasGrantedAllScopes(tokenResponse, DRIVE_FILE_SCOPE)
+    : Boolean(tokenResponse.scope && tokenResponse.scope.includes(DRIVE_FILE_SCOPE));
+
+  if (!hasDriveScope) {
+    revokeGoogleTokenQuietly(tokenResponse.access_token);
+    throw new Error(
+      'Google Drive erişim izni verilmedi. Açılan Google penceresinde Drive kutucuğunu işaretleyip tekrar deneyin.'
+    );
+  }
+
+  const accessToken = tokenResponse.access_token;
+  let user: AuthUser;
+  try {
+    user = await fetchGoogleUserProfile(accessToken);
+  } catch (err) {
+    revokeGoogleTokenQuietly(accessToken);
+    throw err;
+  }
+
+  const ttlSeconds = Math.max(60, (tokenResponse.expires_in ?? 3600) - 60);
+  cachedAccessToken = accessToken;
+  tokenExpiresAt = Date.now() + ttlSeconds * 1000;
+
+  return { user, accessToken };
+}
+
+async function getAccessToken(): Promise<string | null> {
+  if (!cachedAccessToken) return null;
+  if (Date.now() >= tokenExpiresAt) {
+    cachedAccessToken = null;
+    tokenExpiresAt = 0;
+    return null;
+  }
+  return cachedAccessToken;
+}
+
+async function logout(): Promise<void> {
+  const tokenToRevoke = cachedAccessToken;
+  cachedAccessToken = null;
+  tokenExpiresAt = 0;
+  revokeGoogleTokenQuietly(tokenToRevoke);
+}
+
+async function requireToken(): Promise<string> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('AUTH_REQUIRED');
+  }
+  return token;
+}
+
+async function parseDriveErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as {
+      error?: {
+        message?: string;
+        errors?: { reason?: string; message?: string }[];
+      };
+    };
+    const detail = data?.error?.errors?.[0]?.message || data?.error?.message;
+    const reason = data?.error?.errors?.[0]?.reason;
+    if (detail) {
+      return `${fallback} (HTTP ${res.status}${reason ? ` · ${reason}` : ''}: ${detail})`;
+    }
+  } catch {
+    // Ignore JSON parsing failure on non-JSON error responses
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
+function formatGoogleAuthErrorMessage(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const message = err instanceof Error ? err.message : '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  if (code === 'popup_failed_to_open' || code === 'auth/popup-blocked') {
+    return 'Açılır pencere tarayıcı tarafından engellendi. Lütfen adres çubuğundan pop-up izni verip tekrar deneyin.';
+  }
+  if (
+    code === 'popup_closed' ||
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request'
+  ) {
+    return 'Google giriş penceresi tamamlanmadan kapatıldı. Tekrar deneyip Drive izinlerini onaylayın.';
+  }
+  if (code === 'access_denied') {
+    return 'Google giriş veya Drive erişim izni reddedildi. Tekrar deneyip gerekli izinleri onaylayın.';
+  }
+  if (code === 'origin_mismatch' || message.toLowerCase().includes('origin_mismatch')) {
+    return `Bu adres (${origin}) Google Cloud OAuth "Yetkili JavaScript kaynakları" listesinde tanımlı değil.`;
+  }
+  if (code === 'invalid_client' || message.toLowerCase().includes('invalid_client')) {
+    return 'Google OAuth Client ID geçersiz veya bu alan adı için yapılandırılmamış.';
+  }
+  if (message) {
+    return code && !message.includes(code) ? `${message} (${code})` : message;
+  }
+  return 'Gmail girişi veya Google Drive bağlantısı tamamlanamadı. Lütfen Drive iznini onaylayarak tekrar deneyin.';
+}
+
+async function listAppDriveFiles(): Promise<DriveFileSummary[]> {
+  const token = await requireToken();
+  const query = encodeURIComponent("trashed = false and mimeType = 'application/json'");
+  const fields = encodeURIComponent('files(id,name,modifiedTime)');
+  const url = `https://www.googleapis.com/drive/v3/files?q=${query}&orderBy=modifiedTime desc&pageSize=20&fields=${fields}`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (res.status === 401) {
+    throw new Error('AUTH_REQUIRED');
+  }
+  if (!res.ok) {
+    throw new Error(await parseDriveErrorMessage(res, 'Google Drive dosya listesi alınamadı'));
+  }
+
+  const data = (await res.json()) as { files?: DriveFileSummary[] };
+  return data.files ?? [];
+}
+
+async function findPrimaryDriveFile(): Promise<DriveFileSummary | null> {
+  const token = await requireToken();
+  const query = encodeURIComponent(
+    `name = '${PRIMARY_DRIVE_FILE_NAME}' and trashed = false`
+  );
+  const fields = encodeURIComponent('files(id,name,modifiedTime)');
+  const url = `https://www.googleapis.com/drive/v3/files?q=${query}&orderBy=modifiedTime desc&pageSize=1&fields=${fields}`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (res.status === 401) {
+    throw new Error('AUTH_REQUIRED');
+  }
+  if (!res.ok) {
+    throw new Error(await parseDriveErrorMessage(res, 'Google Drive araması başarısız'));
+  }
+
+  const data = (await res.json()) as { files?: DriveFileSummary[] };
+  return data.files?.[0] ?? null;
+}
+
+async function createDriveJsonFile(
+  fileName: string,
+  state: AppState
+): Promise<DriveFileSummary> {
+  const token = await requireToken();
+  const metadata = {
+    name: fileName,
+    mimeType: 'application/json',
+  };
+
+  const boundary = 'esnaf_defteri_boundary_' + Date.now();
+  const body =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(state, null, 2)}\r\n` +
+    `--${boundary}--`;
+
+  const res = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+
+  if (res.status === 401) {
+    throw new Error('AUTH_REQUIRED');
+  }
+  if (!res.ok) {
+    throw new Error(await parseDriveErrorMessage(res, 'Google Drive dosya oluşturulamadı'));
+  }
+
+  return (await res.json()) as DriveFileSummary;
+}
+
+async function updateDriveJsonFile(
+  fileId: string,
+  state: AppState
+): Promise<DriveFileSummary> {
+  const token = await requireToken();
+  const res = await fetch(
+    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+      fileId
+    )}?uploadType=media&fields=id,name,modifiedTime`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+      },
+      body: JSON.stringify(state, null, 2),
+    }
+  );
+
+  if (res.status === 401) {
+    throw new Error('AUTH_REQUIRED');
+  }
+  if (!res.ok) {
+    throw new Error(await parseDriveErrorMessage(res, 'Google Drive dosyası güncellenemedi'));
+  }
+
+  return (await res.json()) as DriveFileSummary;
+}
+
+async function saveToPrimaryDriveFile(
+  existingFileId: string | null,
+  state: AppState
+): Promise<DriveFileSummary> {
+  if (existingFileId) {
+    return updateDriveJsonFile(existingFileId, state);
+  }
+  const found = await findPrimaryDriveFile();
+  if (found) {
+    return updateDriveJsonFile(found.id, state);
+  }
+  return createDriveJsonFile(PRIMARY_DRIVE_FILE_NAME, state);
+}
+
+async function readDriveJsonFile(fileId: string): Promise<AppState> {
+  const token = await requireToken();
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+
+  if (res.status === 401) {
+    throw new Error('AUTH_REQUIRED');
+  }
+  if (!res.ok) {
+    throw new Error(await parseDriveErrorMessage(res, 'Google Drive dosyası okunamadı'));
+  }
+
+  return (await res.json()) as AppState;
+}
+
+// ============================================================================
+// 6. ARAYÜZ BİLEŞENLERİ
+// ============================================================================
+
+function GoogleSignInButton({
+  onClick,
+  disabled = false,
+  label = 'Google ile Giriş Yap',
+  fullWidth = false,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  label?: string;
+  fullWidth?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`inline-flex items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 shadow-2xs whitespace-nowrap transition-colors hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 ${
+        fullWidth ? 'h-11 w-full px-4 text-sm' : 'h-8 shrink-0 px-3 text-xs font-medium'
+      }`}
+    >
+      <span className="h-4 w-4 shrink-0" aria-hidden="true">
+        <svg
+          version="1.1"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 48 48"
+          className="block h-4 w-4"
+        >
+          <path
+            fill="#EA4335"
+            d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+          />
+          <path
+            fill="#4285F4"
+            d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+          />
+          <path
+            fill="#34A853"
+            d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+          />
+          <path fill="none" d="M0 0h48v48H0z" />
+        </svg>
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function LoginGate({
+  onLogin,
+  onContinueWithoutDrive,
+  verifiedUserEmail,
+  isBusy,
+  statusText,
+  errorMessage,
+}: {
+  onLogin: () => void;
+  onContinueWithoutDrive?: () => void;
+  verifiedUserEmail?: string | null;
+  isBusy: boolean;
+  statusText: string | null;
+  errorMessage: string | null;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
+            <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">
+              Esnaf Defteri
+            </h1>
+            <p className="text-xs font-medium text-slate-500">
+              Yetkili Gmail Girişi ve Google Drive Koruması
+            </p>
+          </div>
+        </div>
+
+        <p className="mt-5 text-sm leading-relaxed text-slate-600">
+          Müşteri kayıtları ve cari hesaplar gizlilik nedeniyle kilitlidir. Verileri görüntülemek ve işlemek için yetkili Gmail hesabınızla giriş yaparak Google Drive bağlantısını etkinleştirin.
+        </p>
+
+        <div className="mt-5 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
+          <div className="flex items-start gap-2">
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+            <span>Yalnızca yetkili Gmail hesapları deftere erişebilir; diğer hesaplar engellenir.</span>
+          </div>
+          <div className="flex items-start gap-2">
+            <Cloud className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+            <span>
+              Giriş yapıldığında Google Drive’daki <strong>{PRIMARY_DRIVE_FILE_NAME}</strong> dosyası otomatik yüklenir ve 3 saniyede bir yedekleme başlar.
+            </span>
+          </div>
+        </div>
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-xs font-medium leading-relaxed text-red-800"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+            <span className="break-words">{errorMessage}</span>
+          </div>
+        )}
+
+        <div className="mt-6 space-y-2.5">
+          <GoogleSignInButton
+            onClick={onLogin}
+            disabled={isBusy}
+            fullWidth
+            label={
+              isBusy
+                ? statusText ?? 'Giriş yapılıyor ve Drive hazırlanıyor...'
+                : verifiedUserEmail
+                  ? 'Drive İzniyle Tekrar Bağlan'
+                  : 'Gmail ile Giriş Yap ve Drive’ı Etkinleştir'
+            }
+          />
+
+          {verifiedUserEmail && onContinueWithoutDrive && (
+            <button
+              type="button"
+              onClick={onContinueWithoutDrive}
+              disabled={isBusy}
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <span>
+                Yetkili Gmail Doğrulandı ({verifiedUserEmail}) · Yerel Modda Devam Et
+              </span>
+            </button>
+          )}
+        </div>
+
+        <p className="mt-4 text-center text-[11px] text-slate-400">
+          Açılan Google penceresinden hesabınızı seçip Google Drive erişim kutucuğunu onaylayın.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function AuthorizedEmailsModal({
+  isOpen,
+  emails,
+  currentUserEmail,
+  onAddEmail,
+  onRemoveEmail,
+  onClose,
+}: {
+  isOpen: boolean;
+  emails: string[];
+  currentUserEmail: string | null;
+  onAddEmail: (email: string) => void;
+  onRemoveEmail: (email: string) => void;
+  onClose: () => void;
+}) {
+  const [newEmail, setNewEmail] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = normalizeEmail(newEmail);
+    if (!cleaned || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      setFormError('Geçerli bir Gmail / e-posta adresi giriniz.');
+      return;
+    }
+    if (emails.includes(cleaned)) {
+      setFormError('Bu adres zaten yetkili listede yer alıyor.');
+      return;
+    }
+    setFormError(null);
+    onAddEmail(cleaned);
+    setNewEmail('');
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="authorized-emails-title"
+    >
+      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+            <h2 id="authorized-emails-title" className="text-base font-bold text-slate-900">
+              Yetkili Gmail Hesapları
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Kapat"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <p className="mt-2 text-xs leading-relaxed text-slate-500">
+          Yalnızca bu listedeki Gmail adresleri giriş yapıp defteri görebilir. Liste Google Drive kaydınızla birlikte saklanır.
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-4 flex items-center gap-2">
+          <input
+            type="email"
+            value={newEmail}
+            onChange={(e) => {
+              setNewEmail(e.target.value);
+              if (formError) setFormError(null);
+            }}
+            placeholder="ornek@gmail.com"
+            aria-label="Yeni yetkili Gmail adresi"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Ekle</span>
+          </button>
+        </form>
+
+        {formError && (
+          <p className="mt-2 text-xs font-medium text-red-700">{formError}</p>
+        )}
+
+        <div className="mt-4 max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+          {emails.map((email) => {
+            const isOwner = email === PRIMARY_OWNER_EMAIL;
+            const isCurrent = currentUserEmail && normalizeEmail(currentUserEmail) === email;
+            return (
+              <div
+                key={email}
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <span className="truncate font-medium text-slate-900">{email}</span>
+                  {isOwner && (
+                    <span className="shrink-0 font-semibold text-emerald-700">
+                      (Ana Yönetici)
+                    </span>
+                  )}
+                  {isCurrent && !isOwner && (
+                    <span className="shrink-0 text-slate-500">(Aktif)</span>
+                  )}
+                </div>
+
+                {!isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveEmail(email)}
+                    className="shrink-0 rounded p-1 text-red-600 hover:bg-red-50"
+                    aria-label={`${email} yetkisini kaldır`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-5 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Kapat
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmModal({
+  isOpen,
+  title,
+  description,
+  details,
+  confirmLabel,
+  cancelLabel = 'Vazgeç',
+  tone = 'warning',
+  onConfirm,
+  onCancel,
+}: {
+  isOpen: boolean;
+  title: string;
+  description: string;
+  details?: { label: string; value: string }[];
+  confirmLabel: string;
+  cancelLabel?: string;
+  tone?: 'danger' | 'warning' | 'primary';
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  if (!isOpen) return null;
+
+  const confirmButtonStyles =
+    tone === 'danger'
+      ? 'bg-red-600 hover:bg-red-700 text-white'
+      : tone === 'warning'
+        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+        : 'bg-slate-900 hover:bg-slate-800 text-white';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-modal-title"
+    >
+      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle
+              className={`h-5 w-5 shrink-0 ${
+                tone === 'danger'
+                  ? 'text-red-600'
+                  : tone === 'warning'
+                    ? 'text-amber-600'
+                    : 'text-slate-700'
+              }`}
+              aria-hidden="true"
+            />
+            <h2 id="confirm-modal-title" className="text-base font-bold text-slate-900">
+              {title}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Kapat"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <p className="mt-3 text-sm leading-relaxed text-slate-600">{description}</p>
+
+        {details && details.length > 0 && (
+          <dl className="mt-4 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">
+            {details.map((row) => (
+              <div key={row.label} className="flex items-center justify-between py-2 text-xs">
+                <dt className="text-slate-500">{row.label}</dt>
+                <dd className="font-mono font-semibold text-slate-900 tabular-nums">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
+        <div className="mt-6 flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${confirmButtonStyles}`}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DriveLoadModal({
+  isOpen,
+  files,
+  isLoading,
+  error,
+  onRefresh,
+  onConfirmLoadFile,
+  onClose,
+}: {
+  isOpen: boolean;
+  files: DriveFileSummary[];
+  isLoading: boolean;
+  error: string | null;
+  onRefresh: () => void;
+  onConfirmLoadFile: (file: DriveFileSummary) => void;
+  onClose: () => void;
+}) {
+  const [selectedFile, setSelectedFile] = useState<DriveFileSummary | null>(null);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="drive-load-title"
+    >
+      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-lg">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <Cloud className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+            <h2 id="drive-load-title" className="text-base font-bold text-slate-900">
+              Google Drive’dan Kayıt Yükle
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedFile(null);
+              onClose();
+            }}
+            aria-label="Kapat"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">
+            Uygulama tarafından Google Drive’da oluşturulan kayıt dosyaları listelenir.
+          </p>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Yenile</span>
+          </button>
+        </div>
+
+        {error && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            {error}
+          </div>
+        )}
+
+        <div className="mt-4 max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+          {isLoading ? (
+            <div className="p-6 text-center text-xs text-slate-500">
+              Google Drive dosyaları yükleniyor...
+            </div>
+          ) : files.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500">
+              Google Drive’da henüz kayıtlı bir dosya bulunamadı.
+            </div>
+          ) : (
+            files.map((file) => {
+              const isChosen = selectedFile?.id === file.id;
+              return (
+                <button
+                  key={file.id}
+                  type="button"
+                  onClick={() => setSelectedFile(file)}
+                  className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs transition-colors ${
+                    isChosen ? 'bg-emerald-50' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <FileJson className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                    <div>
+                      <div className="font-semibold text-slate-900">{file.name}</div>
+                      <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+                        {file.modifiedTime ? formatDateTime(file.modifiedTime) : '—'}
+                      </div>
+                    </div>
+                  </div>
+                  {isChosen && (
+                    <span className="font-semibold text-emerald-700">Seçildi</span>
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {selectedFile && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+            <strong>{selectedFile.name}</strong> dosyasını yüklediğinizde mevcut ekrandaki yerel veriler bu dosyadaki kayıtlarla değiştirilecektir.
+          </div>
+        )}
+
+        <div className="mt-5 flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedFile(null);
+              onClose();
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            disabled={!selectedFile || isLoading}
+            onClick={() => {
+              if (selectedFile) {
+                onConfirmLoadFile(selectedFile);
+                setSelectedFile(null);
+              }
+            }}
+            className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            Onayla ve Yükle
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
+  { id: 'ledger', label: 'Günlük Takip' },
+  { id: 'accounts', label: 'Hesap' },
+  { id: 'people', label: 'Kişi Yönetimi' },
+  { id: 'products', label: 'Ürün & Fiyatlar' },
+  { id: 'history', label: 'İşlem Geçmişi' },
+];
+
+function TopBar({
+  activeTab,
+  onSelectTab,
+  onManualSave,
+  justSaved,
+}: {
+  activeTab: ActiveTab;
+  onSelectTab: (tab: ActiveTab) => void;
+  onManualSave: () => void;
+  justSaved: boolean;
+}) {
+  return (
+    <header className="border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-8 px-6 py-3.5">
+        <button
+          type="button"
+          onClick={() => onSelectTab('ledger')}
+          className="text-left text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
+        >
+          Esnaf Defteri
+        </button>
+
+        <nav className="flex items-center gap-6 overflow-x-auto" aria-label="Ana menü">
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`relative py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900 ${
+                  isActive
+                    ? 'text-slate-900'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {item.label}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-slate-900"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={onManualSave}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+              justSaved
+                ? 'bg-emerald-700 text-white'
+                : 'bg-slate-900 text-white hover:bg-slate-800'
+            }`}
+          >
+            <Save className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{justSaved ? 'Kaydedildi' : 'Şimdi Kaydet'}</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function WorkspaceToolbar({
+  periods,
+  activePeriod,
+  onSelectPeriod,
+  onRequestClosePeriod,
+  onRequestReopenOrStartPeriod,
+  onExportExcel,
+  onDownloadBackup,
+  onImportBackup,
+  lastSavedAt,
+  needsDriveAuth,
+  isLoggingIn,
+  driveUserEmail,
+  driveAutoSyncEnabled,
+  isDriveSyncing,
+  lastDriveSavedAt,
+  onGoogleSignIn,
+  onGoogleLogout,
+  onToggleDriveAutoSync,
+  onRequestDriveManualSave,
+  onRequestDriveNewSnapshot,
+  onOpenDriveLoadModal,
+  authorizedEmailsCount,
+  onOpenAuthorizedEmails,
+}: {
+  periods: Period[];
+  activePeriod: Period;
+  onSelectPeriod: (periodId: string) => void;
+  onRequestClosePeriod: () => void;
+  onRequestReopenOrStartPeriod: () => void;
+  onExportExcel: () => void;
+  onDownloadBackup: () => void;
+  onImportBackup: (file: File) => void;
+  lastSavedAt: string;
+  needsDriveAuth: boolean;
+  isLoggingIn: boolean;
+  driveUserEmail: string | null;
+  driveAutoSyncEnabled: boolean;
+  isDriveSyncing: boolean;
+  lastDriveSavedAt: string | null;
+  onGoogleSignIn: () => void;
+  onGoogleLogout: () => void;
+  onToggleDriveAutoSync: () => void;
+  onRequestDriveManualSave: () => void;
+  onRequestDriveNewSnapshot: () => void;
+  onOpenDriveLoadModal: () => void;
+  authorizedEmailsCount: number;
+  onOpenAuthorizedEmails: () => void;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const isClosed = activePeriod.status === 'closed';
+  const hasAnyOpenPeriod = periods.some((p) => p.status === 'open');
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onImportBackup(file);
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <section className="border-b border-slate-200 bg-white">
+      <div className="mx-auto max-w-[1440px] divide-y divide-slate-100 px-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 py-3">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="period-select"
+                className="text-xs font-medium text-slate-500 whitespace-nowrap"
+              >
+                Dönem:
+              </label>
+              <select
+                id="period-select"
+                value={activePeriod.id}
+                onChange={(e) => onSelectPeriod(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+              >
+                {[...periods].reverse().map((period) => (
+                  <option key={period.id} value={period.id}>
+                    {period.status === 'open'
+                      ? period.label
+                      : `${period.label} — Kapalı · Salt Okunur`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span
+                className={
+                  isClosed ? 'font-medium text-amber-700' : 'font-medium text-emerald-700'
+                }
+              >
+                {isClosed ? 'Salt okunur geçmiş dönem' : 'Veri girişine açık'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
+                Son kayıt: {formatDateTime(lastSavedAt)}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!isClosed ? (
+              <button
+                type="button"
+                onClick={onRequestClosePeriod}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-100"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Dönemi Kapat & Yeni Döneme Devret</span>
+              </button>
+            ) : (
+              !hasAnyOpenPeriod && (
+                <button
+                  type="button"
+                  onClick={onRequestReopenOrStartPeriod}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap shrink-0 transition-colors hover:bg-emerald-100"
+                >
+                  <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Yeni Dönem Aç</span>
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+              <span>Excel İndir (.xlsx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onDownloadBackup}
+              title="Tüm verileri JSON yedek dosyası olarak indir"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Yedek İndir</span>
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Daha önce indirilen JSON yedeğini geri yükle"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Yedek Yükle</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+              {needsDriveAuth ? (
+                <CloudOff className="h-4 w-4 text-slate-400" aria-hidden="true" />
+              ) : (
+                <Cloud className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+              )}
+              <span>Google Drive Kaydı</span>
+            </span>
+
+            {needsDriveAuth ? (
+              <span className="text-slate-500">
+                3 saniyede bir otomatik ve manuel Drive yedeği için Google hesabınızla bağlanın
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-slate-600">
+                <span>{driveUserEmail ?? 'Bağlı hesap'}</span>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={
+                    driveAutoSyncEnabled
+                      ? 'font-semibold text-emerald-700'
+                      : 'font-medium text-slate-500'
+                  }
+                >
+                  {isDriveSyncing
+                    ? 'Drive’a kaydediliyor...'
+                    : driveAutoSyncEnabled
+                      ? '3sn otomatik Drive kaydı açık'
+                      : '3sn otomatik Drive kaydı kapalı'}
+                </span>
+                {lastDriveSavedAt && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">
+                      Son Drive kaydı: {formatDateTime(lastDriveSavedAt)}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {needsDriveAuth ? (
+              <>
+                <GoogleSignInButton
+                  onClick={onGoogleSignIn}
+                  disabled={isLoggingIn}
+                  label={isLoggingIn ? 'Bağlanıyor...' : 'Drive ile Bağlan'}
+                />
+                <button
+                  type="button"
+                  onClick={onOpenAuthorizedEmails}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                  <span>Yetkili Gmail ({authorizedEmailsCount})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onGoogleLogout}
+                  title="Google hesabından çıkış yap ve ekranı kilitle"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Çıkış</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onToggleDriveAutoSync}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                    driveAutoSyncEnabled
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>
+                    {driveAutoSyncEnabled
+                      ? '3sn Drive Kaydını Durdur'
+                      : '3sn Drive Kaydını Başlat'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onRequestDriveManualSave}
+                  disabled={isDriveSyncing}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Drive’a Kaydet</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onRequestDriveNewSnapshot}
+                  disabled={isDriveSyncing}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <span>Yeni Kayıt Oluştur</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenDriveLoadModal}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Drive’dan Yükle</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenAuthorizedEmails}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                  <span>Yetkili Gmail ({authorizedEmailsCount})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onGoogleLogout}
+                  title="Google hesabından çıkış yap ve ekranı kilitle"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Çıkış</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ProductEntryCard({
+  product,
+  totalQty,
+  todayQty,
+  isLocked,
+  onChangeTodayQty,
+}: {
+  product: Product;
+  totalQty: number;
+  todayQty: number;
+  isLocked: boolean;
+  onChangeTodayQty: (targetTodayQty: number) => void;
+}) {
+  const [inputText, setInputText] = useState<string>(String(todayQty));
+  const previousQty = totalQty - todayQty;
+  const minTodayQty = -previousQty;
+
+  useEffect(() => {
+    setInputText(String(todayQty));
+  }, [todayQty]);
+
+  const commitTypedValue = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed === '-') {
+      setInputText(String(todayQty));
+      return;
+    }
+    const parsed = Number(trimmed.replace(',', '.'));
+    if (!Number.isFinite(parsed)) {
+      setInputText(String(todayQty));
+      return;
+    }
+    const rounded = Math.trunc(parsed);
+    const clamped = Math.max(minTodayQty, rounded);
+    setInputText(String(clamped));
+    if (clamped !== todayQty) {
+      onChangeTodayQty(clamped);
+    }
+  };
+
+  const handleStep = (delta: number) => {
+    if (isLocked) return;
+    const next = Math.max(minTodayQty, todayQty + delta);
+    setInputText(String(next));
+    if (next !== todayQty) {
+      onChangeTodayQty(next);
+    }
+  };
+
+  return (
+    <div className="flex w-full flex-col justify-between rounded-lg border border-slate-200 bg-white p-3 sm:w-[228px] shrink-0">
+      <div>
+        <div className="flex items-start justify-between gap-2">
+          <span className="text-xs font-bold text-slate-900 leading-snug">
+            {product.name}
+          </span>
+          <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+            {formatCurrency(product.price)}
+          </span>
+        </div>
+
+        <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+          <span>
+            Önceki: <span className="font-mono font-medium text-slate-700 tabular-nums">{previousQty}</span>
+          </span>
+          <span>
+            Toplam: <span className="font-mono font-semibold text-slate-900 tabular-nums">{totalQty}</span> {product.unit}
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2.5">
+        <button
+          type="button"
+          disabled={isLocked || todayQty <= minTodayQty}
+          onClick={() => handleStep(-1)}
+          aria-label={`${product.name} 1 azalt`}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Minus className="h-3.5 w-3.5" />
+        </button>
+
+        <input
+          type="number"
+          step="1"
+          min={minTodayQty}
+          disabled={isLocked}
+          value={inputText}
+          onChange={(e) => {
+            const val = e.target.value;
+            setInputText(val);
+            if (val !== '' && val !== '-') {
+              const parsed = Number(val);
+              if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed >= minTodayQty) {
+                onChangeTodayQty(parsed);
+              }
+            }
+          }}
+          onBlur={(e) => commitTypedValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitTypedValue(inputText);
+            }
+          }}
+          aria-label={`${product.name} bugünkü adet`}
+          className="h-8 w-full min-w-0 rounded-md border border-slate-300 bg-slate-50 px-2 text-center font-mono text-sm font-bold text-slate-900 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+        />
+
+        <button
+          type="button"
+          disabled={isLocked}
+          onClick={() => handleStep(1)}
+          aria-label={`${product.name} 1 artır`}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-emerald-700 bg-emerald-700 text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LedgerWorkspace({
+  period,
+  products,
+  people,
+  selectedPersonId,
+  onSelectPerson,
+  onSetTodayProductQty,
+  onClearTodayPerson,
+}: {
+  period: Period;
+  products: Product[];
+  people: Person[];
+  selectedPersonId: string;
+  onSelectPerson: (personId: string) => void;
+  onSetTodayProductQty: (personId: string, productId: string, targetTodayQty: number) => void;
+  onClearTodayPerson: (personId: string) => void;
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedPersonId, setExpandedPersonId] = useState<string | null>(
+    selectedPersonId || null
+  );
+
+  const isPeriodClosed = period.status === 'closed';
+  const displayProducts =
+    isPeriodClosed && period.productsSnapshot.length > 0 ? period.productsSnapshot : products;
+
+  const summary = useMemo(() => {
+    let totalTodayAmount = 0;
+    let totalGross = 0;
+    let totalPaid = 0;
+    let totalPending = 0;
+    let closedCount = 0;
+
+    for (const person of people) {
+      const account = period.accounts[person.id];
+      const totals = getAccountTotals(account);
+      const todayStats = getAccountTodayStats(account);
+
+      totalTodayAmount += todayStats.todayAmount;
+      totalGross += totals.grossTotal;
+      totalPaid += totals.paid;
+      totalPending += totals.remaining;
+
+      if (isPeriodClosed || account?.isClosed) {
+        closedCount += 1;
+      }
+    }
+
+    return {
+      totalPeople: people.length,
+      closedCount,
+      totalTodayAmount,
+      totalGross,
+      totalPaid,
+      totalPending,
+    };
+  }, [people, period, isPeriodClosed]);
+
+  const filteredPeople = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!query) return people;
+    return people.filter(
+      (person) =>
+        person.name.toLocaleLowerCase('tr-TR').includes(query) ||
+        String(person.orderNo).includes(query)
+    );
+  }, [people, searchQuery]);
+
+  const handleToggleRow = (personId: string) => {
+    onSelectPerson(personId);
+    setExpandedPersonId((prev) => (prev === personId ? null : personId));
+  };
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+      {isPeriodClosed && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <div className="flex items-center gap-2.5">
+            <Lock className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              <strong>{period.label}</strong> dönemi kapatılmıştır. Geçmiş aya ait tüm ürün girişleri salt okunur olarak korunmaktadır.
+            </span>
+          </div>
+          <span className="font-mono text-xs text-amber-800">
+            Kapanış: {period.closedAt ? formatDateTime(period.closedAt) : '—'}
+          </span>
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h1 className="text-base font-bold text-slate-900">
+              Günlük Ürün Girişi · Kişi Listesi
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Veri girişi yapmak istediğiniz kişinin üzerine tıklayın; ürünler satır altında yan yana açılır.
+            </p>
+          </div>
+
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Ad veya sıra no ara..."
+              className="w-60 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+              <tr>
+                <th className="w-12 px-4 py-3 font-semibold">#</th>
+                <th className="px-4 py-3 font-semibold">Ad Soyad</th>
+                <th className="px-4 py-3 text-right font-semibold">Bugünkü Ürün Tutarı</th>
+                <th className="px-4 py-3 text-right font-semibold">Dönem Toplam Hesabı</th>
+                <th className="w-28 px-4 py-3 text-right font-semibold">Temizle</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {filteredPeople.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">
+                    Arama kriterine uygun kişi bulunamadı.
+                  </td>
+                </tr>
+              ) : (
+                filteredPeople.map((person) => {
+                  const account = period.accounts[person.id];
+                  const totals = getAccountTotals(account);
+                  const todayStats = getAccountTodayStats(account);
+                  const isExpanded = expandedPersonId === person.id;
+                  const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
+                  const hasTodayActivity =
+                    todayStats.todayAmount !== 0 ||
+                    Object.values(todayStats.todayQuantities).some((q) => q !== 0);
+
+                  return (
+                    <Fragment key={person.id}>
+                      <tr
+                        onClick={() => handleToggleRow(person.id)}
+                        className={`cursor-pointer transition-colors ${
+                          isExpanded ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">
+                          {person.orderNo}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            {isExpanded ? (
+                              <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                            )}
+                            <span className="font-semibold text-slate-900">{person.name}</span>
+                            {isRowLocked && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
+                                <Lock className="h-3 w-3" aria-hidden="true" />
+                                <span>Kapalı</span>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                            todayStats.todayAmount > 0 ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {formatCurrency(todayStats.todayAmount)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                          {formatCurrency(totals.grossTotal)}
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            disabled={isRowLocked || !hasTodayActivity}
+                            onClick={() => onClearTodayPerson(person.id)}
+                            title="Bu kişi için bugün girilen veriyi temizle"
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Temizle</span>
+                          </button>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="bg-slate-50/90">
+                          <td colSpan={5} className="px-5 py-4">
+                            {isRowLocked && (
+                              <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                                <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                <span>
+                                  Bu hesap dönem için kapatılmıştır. Veri girişi salt okunur moddadır.
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap gap-3">
+                              {displayProducts.map((product) => {
+                                const totalQty = account?.quantities[product.id] ?? 0;
+                                const todayQty = todayStats.todayQuantities[product.id] ?? 0;
+
+                                return (
+                                  <ProductEntryCard
+                                    key={product.id}
+                                    product={product}
+                                    totalQty={totalQty}
+                                    todayQty={todayQty}
+                                    isLocked={isRowLocked}
+                                    onChangeTodayQty={(targetTodayQty) =>
+                                      onSetTodayProductQty(person.id, product.id, targetTodayQty)
+                                    }
+                                  />
+                                );
+                              })}
+                            </div>
+
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-xs">
+                              <span className="text-slate-600">
+                                {person.name} · Bugünkü toplam:{' '}
+                                <span className="font-mono font-bold text-slate-900 tabular-nums">
+                                  {formatCurrency(todayStats.todayAmount)}
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isRowLocked || !hasTodayActivity}
+                                onClick={() => onClearTodayPerson(person.id)}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                              >
+                                <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Bugünü Temizle</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Kayıtlı Kişi</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {summary.totalPeople}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
+          </p>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Bugün Oluşan Tüm Hesap</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+            {formatCurrency(summary.totalTodayAmount)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Bugün girilen ürünlerin toplamı</p>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Tüm Dönem Hesap Toplamı</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {formatCurrency(summary.totalGross)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {period.label} (Devir + Ürünler) · Ödenen: {formatCurrency(summary.totalPaid)}
+          </p>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Bekleyen Ödemelerin Tamamı</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
+            {formatCurrency(summary.totalPending)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Tahsil edilmeyi bekleyen toplam bakiye</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type AccountFilterMode = 'all' | 'with-balance' | 'open' | 'closed';
+
+function AccountsView({
+  period,
+  people,
+  onUpdatePaidAmount,
+  onTogglePersonClosed,
+}: {
+  period: Period;
+  people: Person[];
+  onUpdatePaidAmount: (personId: string, paidAmount: number) => void;
+  onTogglePersonClosed: (personId: string) => void;
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterMode, setFilterMode] = useState<AccountFilterMode>('all');
+
+  const isPeriodClosed = period.status === 'closed';
+
+  const summary = useMemo(() => {
+    let totalGross = 0;
+    let totalPaid = 0;
+    let totalRemaining = 0;
+    let closedCount = 0;
+
+    for (const person of people) {
+      const account = period.accounts[person.id];
+      const totals = getAccountTotals(account);
+      totalGross += totals.grossTotal;
+      totalPaid += totals.paid;
+      totalRemaining += totals.remaining;
+      if (isPeriodClosed || account?.isClosed) {
+        closedCount += 1;
+      }
+    }
+
+    return {
+      totalPeople: people.length,
+      closedCount,
+      totalGross,
+      totalPaid,
+      totalRemaining,
+    };
+  }, [people, period, isPeriodClosed]);
+
+  const filteredPeople = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    return people.filter((person) => {
+      const account = period.accounts[person.id];
+      const totals = getAccountTotals(account);
+      const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
+
+      if (filterMode === 'with-balance' && totals.remaining <= 0) return false;
+      if (filterMode === 'open' && isRowLocked) return false;
+      if (filterMode === 'closed' && !isRowLocked) return false;
+
+      if (!query) return true;
+      return (
+        person.name.toLocaleLowerCase('tr-TR').includes(query) ||
+        person.phone.toLowerCase().includes(query) ||
+        String(person.orderNo).includes(query)
+      );
+    });
+  }, [people, period, searchQuery, filterMode, isPeriodClosed]);
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+      {isPeriodClosed && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <div className="flex items-center gap-2.5">
+            <Lock className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              <strong>{period.label}</strong> dönemi kapatılmıştır. Ödemeler ve hesap durumları salt okunur olarak görüntülenmektedir.
+            </span>
+          </div>
+          <span className="font-mono text-xs text-amber-800">
+            Kapanış: {period.closedAt ? formatDateTime(period.closedAt) : '—'}
+          </span>
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">
+              {period.label} — Hesaplar ve Ödeme Takibi
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Toplam dönemlik borçları görüntüleyin, ödenen tutarları girip kalan bakiyeyi otomatik düşürün ve WhatsApp Web ile bildirim gönderin.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Ad, sıra veya telefon ara..."
+                className="w-56 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+              {(
+                [
+                  { id: 'all', label: 'Tümü' },
+                  { id: 'with-balance', label: 'Borçlu' },
+                  { id: 'open', label: 'Açık' },
+                  { id: 'closed', label: 'Kapalı' },
+                ] as { id: AccountFilterMode; label: string }[]
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterMode(tab.id)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                    filterMode === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <tr>
+                <th className="w-12 px-4 py-3 font-semibold">#</th>
+                <th className="min-w-[180px] px-4 py-3 font-semibold">Ad Soyad</th>
+                <th className="px-4 py-3 text-right font-semibold">Toplam Dönemlik Borç</th>
+                <th className="w-36 px-4 py-3 text-right font-semibold">Ödenen (TL)</th>
+                <th className="px-4 py-3 text-right font-semibold">Kalan Bakiye</th>
+                <th className="px-4 py-3 text-right font-semibold">İşlemler</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredPeople.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500">
+                    Arama kriterine uygun kişi bulunamadı.
+                  </td>
+                </tr>
+              ) : (
+                filteredPeople.map((person) => {
+                  const account = period.accounts[person.id];
+                  const totals = getAccountTotals(account);
+                  const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
+                  const waUrl = buildWhatsAppUrl(person.phone, totals.remaining);
+
+                  return (
+                    <tr key={person.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 font-mono text-slate-500 tabular-nums">
+                        {person.orderNo}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900">
+                            {person.name}
+                          </span>
+                          {isRowLocked && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              <span>Kapalı</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          {person.phone ? (
+                            <span className="font-mono">{person.phone}</span>
+                          ) : (
+                            <span>Telefon girilmedi</span>
+                          )}
+                          {totals.carryOver !== 0 && (
+                            <>
+                              <span className="mx-1.5" aria-hidden="true">·</span>
+                              <span>
+                                Devir:{' '}
+                                <span className="font-mono tabular-nums">
+                                  {formatCurrency(totals.carryOver)}
+                                </span>
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                        {formatCurrency(totals.grossTotal)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          disabled={isRowLocked}
+                          value={account?.paidAmount ? String(account.paidAmount) : ''}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            onUpdatePaidAmount(
+                              person.id,
+                              Number.isFinite(val) && val >= 0 ? val : 0
+                            );
+                          }}
+                          placeholder="0"
+                          aria-label={`${person.name} ödenen tutar`}
+                          className="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                        />
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-mono text-sm font-bold tabular-nums whitespace-nowrap ${
+                          totals.remaining > 0 ? 'text-red-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatCurrency(totals.remaining)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          {waUrl ? (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`WhatsApp Web ile gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>WhatsApp Gönder</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled
+                              title="WhatsApp göndermek için Kişi Yönetimi ekranından telefon numarası giriniz"
+                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-400 whitespace-nowrap"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Telefon Yok</span>
+                            </button>
+                          )}
+
+                          {!isPeriodClosed && (
+                            <button
+                              type="button"
+                              onClick={() => onTogglePersonClosed(person.id)}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                                account?.isClosed
+                                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              {account?.isClosed ? (
+                                <>
+                                  <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Hesabı Aç</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Hesabı Kapat</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Kayıtlı Kişi</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {summary.totalPeople}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
+          </p>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Toplam Dönemlik Borç</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {formatCurrency(summary.totalGross)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">{period.label} dönemi toplamı</p>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Toplam Ödenen</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+            {formatCurrency(summary.totalPaid)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Tahsil edilen tutar</p>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Toplam Kalan Bakiye</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
+            {formatCurrency(summary.totalRemaining)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Bekleyen toplam alacak</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PeopleManager({
+  people,
+  onAddPerson,
+  onUpdatePerson,
+  onRequestRemovePerson,
+}: {
+  people: Person[];
+  onAddPerson: (name: string, phone: string) => void;
+  onUpdatePerson: (personId: string, patch: { name?: string; phone?: string }) => void;
+  onRequestRemovePerson: (person: Person) => void;
+}) {
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredPeople = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return people;
+    return people.filter(
+      (p) =>
+        p.name.toLocaleLowerCase('tr-TR').includes(q) ||
+        p.phone.toLowerCase().includes(q) ||
+        String(p.orderNo).includes(q)
+    );
+  }, [people, searchQuery]);
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedName = newName.trim();
+    if (!trimmedName) return;
+    onAddPerson(trimmedName, newPhone.trim());
+    setNewName('');
+    setNewPhone('');
+  };
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div>
+          <h1 className="text-lg font-bold text-slate-900">
+            Kişi ve Telefon Yönetimi
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Toplam {people.length} kişi kayıtlı. Bu ekrandan yalnızca kişi ekleyip çıkarabilir, isim ve telefon numaralarını düzenleyebilirsiniz.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="new-person-name" className="block text-xs font-medium text-slate-600">
+              Ad Soyad
+            </label>
+            <input
+              id="new-person-name"
+              type="text"
+              required
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Örn: Ahmet Yılmaz"
+              className="mt-1 w-52 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-person-phone" className="block text-xs font-medium text-slate-600">
+              Telefon Numarası
+            </label>
+            <input
+              id="new-person-phone"
+              type="tel"
+              value={newPhone}
+              onChange={(e) => setNewPhone(e.target.value)}
+              placeholder="05XX XXX XX XX"
+              className="mt-1 w-44 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800"
+          >
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            <span>Kişi Ekle</span>
+          </button>
+        </form>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+          <h2 className="text-sm font-bold text-slate-900">
+            Kayıtlı Kişiler ({filteredPeople.length})
+          </h2>
+
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="İsim veya telefon ara..."
+              className="w-60 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <tr>
+                <th className="w-16 px-4 py-3 font-semibold">Sıra</th>
+                <th className="min-w-[240px] px-4 py-3 font-semibold">Ad Soyad</th>
+                <th className="min-w-[200px] px-4 py-3 font-semibold">Telefon Numarası</th>
+                <th className="px-4 py-3 text-right font-semibold">İşlem</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredPeople.map((person) => (
+                <tr key={person.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-2.5 font-mono text-slate-500 tabular-nums">
+                    {person.orderNo}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <input
+                      type="text"
+                      value={person.name}
+                      onChange={(e) => onUpdatePerson(person.id, { name: e.target.value })}
+                      aria-label={`${person.orderNo} numaralı kişi adı`}
+                      className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <input
+                      type="tel"
+                      value={person.phone}
+                      onChange={(e) => onUpdatePerson(person.id, { phone: e.target.value })}
+                      placeholder="05XX XXX XX XX"
+                      aria-label={`${person.name} telefon numarası`}
+                      className="w-48 rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-800 placeholder:text-slate-300 focus:border-slate-900 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => onRequestRemovePerson(person)}
+                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Kişi Çıkar</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PriceUpdateControl({
+  product,
+  onCommitPrice,
+}: {
+  product: Product;
+  onCommitPrice: (price: number) => void;
+}) {
+  const [draft, setDraft] = useState<string>(String(product.price));
+  const [justUpdated, setJustUpdated] = useState(false);
+
+  useEffect(() => {
+    setDraft(String(product.price));
+  }, [product.price]);
+
+  const parsed = Number(draft.trim().replace(',', '.'));
+  const isValid = draft.trim() !== '' && Number.isFinite(parsed) && parsed >= 0;
+  const hasChanged = isValid && parsed !== product.price;
+
+  const handleApplyUpdate = (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    if (!hasChanged) return;
+    onCommitPrice(parsed);
+    setJustUpdated(true);
+    window.setTimeout(() => setJustUpdated(false), 1800);
+  };
+
+  return (
+    <form onSubmit={handleApplyUpdate} className="inline-flex items-center gap-2">
+      <input
+        type="number"
+        min="0"
+        step="0.5"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder={String(product.price)}
+        aria-label={`${product.name} yeni birim fiyatı`}
+        className="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={!hasChanged}
+        className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+          justUpdated
+            ? 'bg-emerald-700 text-white'
+            : hasChanged
+              ? 'bg-slate-900 text-white hover:bg-slate-800'
+              : 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
+        }`}
+      >
+        {justUpdated ? (
+          <>
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Güncellendi</span>
+          </>
+        ) : (
+          <>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Güncelle</span>
+          </>
+        )}
+      </button>
+    </form>
+  );
+}
+
+function ProductsManager({
+  products,
+  onAddProduct,
+  onUpdateProduct,
+  onRequestRemoveProduct,
+}: {
+  products: Product[];
+  onAddProduct: (name: string, price: number, unit: string) => void;
+  onUpdateProduct: (productId: string, patch: { name?: string; price?: number; unit?: string }) => void;
+  onRequestRemoveProduct: (product: Product) => void;
+}) {
+  const [name, setName] = useState('');
+  const [price, setPrice] = useState('');
+  const [unit, setUnit] = useState('Adet');
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    const parsedPrice = Number(price.replace(',', '.'));
+    if (!trimmed || !Number.isFinite(parsedPrice) || parsedPrice < 0) return;
+    onAddProduct(trimmed, parsedPrice, unit.trim() || 'Adet');
+    setName('');
+    setPrice('');
+    setUnit('Adet');
+  };
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6">
+        <div className="max-w-xl">
+          <h1 className="text-lg font-bold text-slate-900">
+            Ana Menü · Ürün ve Fiyat Yönetimi
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Burada eklediğiniz, çıkardığınız veya fiyatını güncellediğiniz tüm ürünler tüm kişilerde aynı şekilde görünür. Fiyat güncelleme veya ürün silme işlemleri yalnızca o andan sonraki yeni kayıt girişlerine uygulanır; önceki kayıtlardaki ürün adedi, birim fiyat ve tutarlar hiçbir şekilde değiştirilmez.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="new-product-name" className="block text-xs font-medium text-slate-600">
+              Ürün Adı
+            </label>
+            <input
+              id="new-product-name"
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Örn: Sandviç"
+              className="mt-1 w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-product-unit" className="block text-xs font-medium text-slate-600">
+              Birim
+            </label>
+            <input
+              id="new-product-unit"
+              type="text"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              placeholder="Adet"
+              className="mt-1 w-28 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-product-price" className="block text-xs font-medium text-slate-600">
+              Birim Fiyat (TL)
+            </label>
+            <input
+              id="new-product-price"
+              type="number"
+              min="0"
+              step="0.5"
+              required
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              placeholder="0.00"
+              className="mt-1 w-32 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Ürün Ekle</span>
+          </button>
+        </form>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="border-b border-slate-200 px-6 py-4">
+          <h2 className="text-sm font-bold text-slate-900">
+            Tüm Kişilerde Ortak Ürün Kalemleri ({products.length} Kalem)
+          </h2>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <tr>
+                <th className="w-12 px-4 py-3 font-semibold">#</th>
+                <th className="min-w-[180px] px-4 py-3 font-semibold">Ürün Adı</th>
+                <th className="w-32 px-4 py-3 font-semibold">Birim</th>
+                <th className="px-4 py-3 text-right font-semibold">Güncel Fiyat</th>
+                <th className="px-4 py-3 font-semibold">Fiyat Güncelleme (Yeni Fiyat)</th>
+                <th className="px-4 py-3 text-right font-semibold">İşlem</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {products.map((product, index) => (
+                <tr key={product.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-2.5 font-mono text-slate-500 tabular-nums">
+                    {index + 1}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <input
+                      type="text"
+                      value={product.name}
+                      onChange={(e) => onUpdateProduct(product.id, { name: e.target.value })}
+                      aria-label={`${product.name} ürün adı`}
+                      className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <input
+                      type="text"
+                      value={product.unit}
+                      onChange={(e) => onUpdateProduct(product.id, { unit: e.target.value })}
+                      aria-label={`${product.name} birimi`}
+                      className="w-28 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-900 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                    <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                      {formatCurrency(product.price)}
+                    </div>
+                    {product.priceUpdatedAt && product.previousPrice !== undefined && (
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        Önceki: <span className="font-mono">{formatCurrency(product.previousPrice)}</span> · {formatDateTime(product.priceUpdatedAt)}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <PriceUpdateControl
+                      product={product}
+                      onCommitPrice={(val) => onUpdateProduct(product.id, { price: val })}
+                    />
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => onRequestRemoveProduct(product)}
+                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      <span>Çıkar</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface DailyProductSummary {
+  productId: string;
+  productName: string;
+  qty: number;
+  amount: number;
+}
+
+interface DailyHistoryRow {
+  dateKey: string;
+  formattedDate: string;
+  products: DailyProductSummary[];
+  dayTotal: number;
+}
+
+function formatDateKeyToTurkish(dateKey: string): string {
+  const parts = dateKey.split('-');
+  if (parts.length !== 3) return dateKey;
+  return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
+
+function groupLogsByDate(logs: LedgerLogEntry[]): DailyHistoryRow[] {
+  const byDate = new Map<
+    string,
+    {
+      productsMap: Map<string, DailyProductSummary>;
+      dayTotal: number;
+    }
+  >();
+
+  for (const log of logs) {
+    const dateKey = getLocalDateKey(log.timestamp);
+    if (!dateKey) continue;
+
+    let dayEntry = byDate.get(dateKey);
+    if (!dayEntry) {
+      dayEntry = { productsMap: new Map(), dayTotal: 0 };
+      byDate.set(dateKey, dayEntry);
+    }
+
+    dayEntry.dayTotal += log.totalAmount;
+    const existingProd = dayEntry.productsMap.get(log.productId);
+    if (existingProd) {
+      existingProd.qty += log.deltaQty;
+      existingProd.amount += log.totalAmount;
+    } else {
+      dayEntry.productsMap.set(log.productId, {
+        productId: log.productId,
+        productName: log.productName,
+        qty: log.deltaQty,
+        amount: log.totalAmount,
+      });
+    }
+  }
+
+  return Array.from(byDate.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([dateKey, data]) => ({
+      dateKey,
+      formattedDate: formatDateKeyToTurkish(dateKey),
+      products: Array.from(data.productsMap.values()).filter((p) => p.qty !== 0 || p.amount !== 0),
+      dayTotal: data.dayTotal,
+    }));
+}
+
+function HistoryView({
+  periods,
+  period,
+  people,
+  onSelectPeriod,
+}: {
+  periods: Period[];
+  period: Period;
+  people: Person[];
+  onSelectPeriod: (periodId: string) => void;
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null);
+  const isPeriodClosed = period.status === 'closed';
+  const openPeriod = useMemo(
+    () => periods.find((p) => p.status === 'open') ?? null,
+    [periods]
+  );
+
+  const filteredPeople = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return people;
+    return people.filter(
+      (p) =>
+        p.name.toLocaleLowerCase('tr-TR').includes(q) ||
+        String(p.orderNo).includes(q)
+    );
+  }, [people, searchQuery]);
+
+  const handleTogglePerson = (personId: string) => {
+    setExpandedPersonId((prev) => (prev === personId ? null : personId));
+  };
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
+          <div>
+            <h1 className="text-lg font-bold text-slate-900">
+              {period.label} — İşlem Geçmişi
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {isPeriodClosed
+                ? `${period.label} önceki dönemine ait geçmiş kayıtlar görüntülenmektedir (salt okunur).`
+                : `Yalnızca veri girişine açık olan ${period.label} döneminin günleri listelenmektedir; önceki dönemler için dönem seçebilirsiniz.`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="history-period-select"
+                className="text-xs font-medium text-slate-500 whitespace-nowrap"
+              >
+                Dönem:
+              </label>
+              <select
+                id="history-period-select"
+                value={period.id}
+                onChange={(e) => onSelectPeriod(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+              >
+                {[...periods].reverse().map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.status === 'open'
+                      ? `${p.label} (Açık Dönem)`
+                      : `${p.label} (Önceki Dönem)`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {isPeriodClosed && openPeriod && (
+              <button
+                type="button"
+                onClick={() => onSelectPeriod(openPeriod.id)}
+                className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-100"
+              >
+                Açık Döneme Dön ({openPeriod.label})
+              </button>
+            )}
+
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Kişi ara..."
+                className="w-56 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+              <tr>
+                <th className="w-12 px-4 py-3 font-semibold">#</th>
+                <th className="px-4 py-3 font-semibold">Ad Soyad</th>
+                <th className="px-4 py-3 text-right font-semibold">İşlem Yapılan Gün</th>
+                <th className="px-4 py-3 text-right font-semibold">Dönem Ürün Toplamı</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {filteredPeople.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-4 py-12 text-center text-sm text-slate-500">
+                    Arama kriterine uygun kişi bulunamadı.
+                  </td>
+                </tr>
+              ) : (
+                filteredPeople.map((person) => {
+                  const account = period.accounts[person.id];
+                  const totals = getAccountTotals(account);
+                  const dailyRows = groupLogsByDate(account?.logs ?? []);
+                  const isExpanded = expandedPersonId === person.id;
+
+                  return (
+                    <Fragment key={person.id}>
+                      <tr
+                        onClick={() => handleTogglePerson(person.id)}
+                        className={`cursor-pointer transition-colors ${
+                          isExpanded ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">
+                          {person.orderNo}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            {isExpanded ? (
+                              <ChevronDown
+                                className="h-4 w-4 shrink-0 text-emerald-700"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ChevronRight
+                                className="h-4 w-4 shrink-0 text-slate-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="font-semibold text-slate-900">{person.name}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-xs text-slate-600 tabular-nums">
+                          {dailyRows.length} gün
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                          {formatCurrency(totals.productsTotal)}
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="bg-slate-50/90">
+                          <td colSpan={4} className="px-6 py-4">
+                            {dailyRows.length === 0 ? (
+                              <p className="text-xs text-slate-500">
+                                {person.name} için bu dönemde henüz ürün girişi yapılmamıştır.
+                              </p>
+                            ) : (
+                              <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                                {dailyRows.map((day) => (
+                                  <div
+                                    key={day.dateKey}
+                                    className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-xs"
+                                  >
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                                        {day.formattedDate}
+                                      </span>
+                                      <span className="text-slate-300" aria-hidden="true">
+                                        |
+                                      </span>
+                                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                        {day.products.map((prod) => (
+                                          <span
+                                            key={prod.productId}
+                                            className="inline-flex items-center gap-1.5 text-slate-800 whitespace-nowrap"
+                                          >
+                                            <span className="font-medium">{prod.productName}:</span>
+                                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                                              {prod.qty}
+                                            </span>
+                                            <span className="font-mono text-slate-500 tabular-nums">
+                                              ({formatCurrency(prod.amount)})
+                                            </span>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </div>
+
+                                    <div className="ml-auto flex items-center gap-2 border-l border-slate-200 pl-4 whitespace-nowrap">
+                                      <span className="text-slate-500">Toplam:</span>
+                                      <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                        {formatCurrency(day.dayTotal)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 7. ANA UYGULAMA
+// ============================================================================
+
+const AUTO_SAVE_INTERVAL_SEC = 3;
+
+export default function App() {
+  const [appState, setAppState] = useState<AppState | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('ledger');
+  const [selectedPersonId, setSelectedPersonId] = useState<string>('');
+  const [justSaved, setJustSaved] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [pendingModal, setPendingModal] = useState<PendingModal>(null);
+  const [authEmailsModalOpen, setAuthEmailsModalOpen] = useState<boolean>(false);
+
+  const [isSessionUnlocked, setIsSessionUnlocked] = useState<boolean>(false);
+  const [verifiedFallbackUser, setVerifiedFallbackUser] = useState<AuthUser | null>(null);
+  const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(true);
+  const [driveUser, setDriveUser] = useState<AuthUser | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  const [loginStatusText, setLoginStatusText] = useState<string | null>(null);
+  const [loginErrorMessage, setLoginErrorMessage] = useState<string | null>(null);
+  const [driveAutoSyncEnabled, setDriveAutoSyncEnabled] = useState<boolean>(false);
+  const [isDriveSyncing, setIsDriveSyncing] = useState<boolean>(false);
+  const [lastDriveSavedAt, setLastDriveSavedAt] = useState<string | null>(null);
+  const [driveSyncError, setDriveSyncError] = useState<string | null>(null);
+  const [driveLoadOpen, setDriveLoadOpen] = useState<boolean>(false);
+  const [driveFiles, setDriveFiles] = useState<DriveFileSummary[]>([]);
+  const [driveFilesLoading, setDriveFilesLoading] = useState<boolean>(false);
+  const [driveFilesError, setDriveFilesError] = useState<string | null>(null);
+
+  const stateRef = useRef<AppState | null>(appState);
+  stateRef.current = appState;
+  const driveFileIdRef = useRef<string | null>(null);
+  const driveAutoSyncRef = useRef<boolean>(false);
+  driveAutoSyncRef.current = driveAutoSyncEnabled;
+  const needsDriveAuthRef = useRef<boolean>(true);
+  needsDriveAuthRef.current = needsDriveAuth;
+  const isDriveSyncingRef = useRef<boolean>(false);
+  isDriveSyncingRef.current = isDriveSyncing;
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  const syncToDrivePrimary = useCallback(
+    async (silent = false) => {
+      if (!stateRef.current) return;
+      if (needsDriveAuthRef.current) {
+        setNeedsDriveAuth(true);
+        setDriveSyncError(
+          'Google Drive otomatik kaydı yapılamadı: Google hesabına giriş yapılması gerekiyor.'
+        );
+        return;
+      }
+      if (isDriveSyncingRef.current) return;
+      setIsDriveSyncing(true);
+      try {
+        const result = await saveToPrimaryDriveFile(
+          driveFileIdRef.current,
+          stateRef.current
+        );
+        driveFileIdRef.current = result.id;
+        setLastDriveSavedAt(new Date().toISOString());
+        setDriveSyncError(null);
+        if (!silent) {
+          showToast(`Google Drive (${result.name}) başarıyla güncellendi.`);
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '';
+        if (message === 'AUTH_REQUIRED') {
+          if (stateRef.current) {
+            saveAppState(stateRef.current);
+          }
+          setNeedsDriveAuth(true);
+          setDriveAutoSyncEnabled(false);
+          setDriveSyncError(
+            'Google Drive oturum süresi doldu. Eşitlemeye devam etmek için "Drive ile Bağlan" butonuna tıklayın.'
+          );
+          if (!silent) {
+            showToast('Google Drive oturum süresi doldu. Tekrar bağlanın.');
+          }
+        } else {
+          setDriveSyncError(
+            'Google Drive otomatik kaydı başarısız oldu. Bağlantıyı kontrol edip Eşitle butonuna tıklayın.'
+          );
+          if (!silent) {
+            showToast('Google Drive kaydı sırasında hata oluştu.');
+          }
+        }
+      } finally {
+        setIsDriveSyncing(false);
+      }
+    },
+    [showToast]
+  );
+
+  const runAutoSaveCycle = useCallback(() => {
+    if (!stateRef.current) return;
+    const { savedAt, saveCount } = saveAppState(stateRef.current);
+    setAppState((current) =>
+      current
+        ? {
+            ...current,
+            lastSavedAt: savedAt,
+            saveCount,
+          }
+        : current
+    );
+
+    if (needsDriveAuthRef.current) {
+      setDriveSyncError(
+        'Google Drive 3 sn otomatik kaydı yapılamıyor: Google hesabı girişi gerekiyor.'
+      );
+      return;
+    }
+
+    if (!driveAutoSyncRef.current) {
+      setDriveSyncError(
+        'Google Drive 3 sn otomatik kaydı duraklatılmış. Eşitlemek için Eşitle butonuna tıklayın.'
+      );
+      return;
+    }
+
+    void syncToDrivePrimary(true);
+  }, [syncToDrivePrimary]);
+
+  const performSave = useCallback(
+    (showFeedback = false) => {
+      if (!stateRef.current) return;
+      const { savedAt, saveCount } = saveAppState(stateRef.current);
+      setAppState((prev) =>
+        prev
+          ? {
+              ...prev,
+              lastSavedAt: savedAt,
+              saveCount,
+            }
+          : prev
+      );
+      if (driveAutoSyncRef.current && !needsDriveAuthRef.current) {
+        void syncToDrivePrimary(true);
+      }
+      if (showFeedback) {
+        setJustSaved(true);
+        window.setTimeout(() => setJustSaved(false), 1800);
+      }
+    },
+    [syncToDrivePrimary]
+  );
+
+  useEffect(() => {
+    if (!appState || !isSessionUnlocked) return;
+
+    const interval = window.setInterval(() => {
+      runAutoSaveCycle();
+    }, AUTO_SAVE_INTERVAL_SEC * 1000);
+
+    const handleBeforeUnload = () => {
+      if (stateRef.current) {
+        saveAppState(stateRef.current);
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [appState !== null, isSessionUnlocked, runAutoSaveCycle]);
+
+  const activePeriod = useMemo(() => {
+    if (!appState) return null;
+    return (
+      appState.periods.find((p) => p.id === appState.activePeriodId) ??
+      appState.periods[appState.periods.length - 1]
+    );
+  }, [appState]);
+
+  useEffect(() => {
+    if (!appState) return;
+    if (!appState.people.some((p) => p.id === selectedPersonId)) {
+      setSelectedPersonId(appState.people[0]?.id ?? '');
+    }
+  }, [appState, selectedPersonId]);
+
+  const handleManualSave = () => {
+    performSave(true);
+    showToast(
+      driveAutoSyncEnabled && !needsDriveAuth
+        ? 'Veriler yerel olarak ve Google Drive’a kaydedildi.'
+        : 'Tüm veriler yerel olarak kaydedildi.'
+    );
+  };
+
+  const handleContinueWithoutDrive = () => {
+    if (!verifiedFallbackUser || !isEmailAuthorized(verifiedFallbackUser.email, null)) {
+      return;
+    }
+    const localState = loadAppState();
+    setDriveUser(verifiedFallbackUser);
+    setNeedsDriveAuth(true);
+    setDriveAutoSyncEnabled(false);
+    setIsSessionUnlocked(true);
+    setAppState(localState);
+    setSelectedPersonId(localState.people[0]?.id ?? '');
+    setDriveSyncError(
+      'Google Drive henüz aktif değil. Eşitlemek için "Drive ile Bağlan" veya "Eşitle" butonunu kullanın.'
+    );
+    showToast('Yetkili Gmail doğrulandı. Veriler yerel modda açıldı.');
+  };
+
+  const handleGoogleSignIn = async () => {
+    setIsLoggingIn(true);
+    setLoginErrorMessage(null);
+    setLoginStatusText('Gmail hesabı doğrulanıyor...');
+
+    let verifiedUser: AuthUser | null = null;
+    try {
+      const result = await googleSignIn();
+      if (!result) return;
+
+      const userEmail = result.user.email ?? '';
+      if (!isEmailAuthorized(userEmail, stateRef.current)) {
+        await logout();
+        setDriveUser(null);
+        setVerifiedFallbackUser(null);
+        setIsSessionUnlocked(false);
+        setNeedsDriveAuth(true);
+        setAppState(null);
+        setLoginErrorMessage(
+          `Erişim reddedildi: "${userEmail || 'Bilinmeyen hesap'}" yetkili Gmail listesinde değil. Verileri yalnızca yetkili hesap görebilir.`
+        );
+        return;
+      }
+
+      verifiedUser = result.user;
+      setVerifiedFallbackUser(result.user);
+
+      setLoginStatusText('Google Drive kontrol ediliyor...');
+      const existingDriveFile = await findPrimaryDriveFile();
+
+      let loadedState: AppState;
+      let driveSavedAt: string;
+      let statusToast: string;
+
+      if (existingDriveFile) {
+        setLoginStatusText('Google Drive kayıtlarınız yükleniyor...');
+        const remote = await readDriveJsonFile(existingDriveFile.id);
+        if (
+          remote &&
+          Array.isArray(remote.products) &&
+          Array.isArray(remote.people) &&
+          Array.isArray(remote.periods) &&
+          remote.periods.length > 0
+        ) {
+          const { state: normalized } = normalizeAndMigrateState(remote);
+          const { savedAt, saveCount } = saveAppState(normalized);
+          loadedState = {
+            ...normalized,
+            lastSavedAt: savedAt,
+            saveCount,
+          };
+          driveFileIdRef.current = existingDriveFile.id;
+          driveSavedAt = existingDriveFile.modifiedTime ?? new Date().toISOString();
+          statusToast = 'Gmail girişi doğrulandı ve Google Drive kayıtlarınız yüklendi.';
+        } else {
+          loadedState = stateRef.current ?? loadAppState();
+          const saved = await saveToPrimaryDriveFile(existingDriveFile.id, loadedState);
+          driveFileIdRef.current = saved.id;
+          driveSavedAt = saved.modifiedTime ?? new Date().toISOString();
+          statusToast = 'Gmail girişi doğrulandı ve Google Drive etkinleştirildi.';
+        }
+      } else {
+        setLoginStatusText('Google Drive’da kayıt dosyası oluşturuluyor...');
+        loadedState = stateRef.current ?? loadAppState();
+        const created = await saveToPrimaryDriveFile(null, loadedState);
+        driveFileIdRef.current = created.id;
+        driveSavedAt = created.modifiedTime ?? new Date().toISOString();
+        statusToast = 'Google Drive etkinleştirildi ve ilk kaydınız Drive’a oluşturuldu.';
+      }
+
+      setDriveUser(result.user);
+      setVerifiedFallbackUser(result.user);
+      setIsSessionUnlocked(true);
+      setNeedsDriveAuth(false);
+      setAppState(loadedState);
+      setSelectedPersonId(loadedState.people[0]?.id ?? '');
+      setLastDriveSavedAt(driveSavedAt);
+      setDriveAutoSyncEnabled(true);
+      setDriveSyncError(null);
+      showToast(statusToast);
+    } catch (err) {
+      const detailedError = formatGoogleAuthErrorMessage(err);
+      if (!verifiedUser) {
+        await logout();
+        driveFileIdRef.current = null;
+        setDriveUser(null);
+        setVerifiedFallbackUser(null);
+        setIsSessionUnlocked(false);
+        setNeedsDriveAuth(true);
+        setAppState(null);
+        setDriveAutoSyncEnabled(false);
+        setLoginErrorMessage(detailedError);
+      } else if (isSessionUnlocked && stateRef.current) {
+        setNeedsDriveAuth(true);
+        setDriveAutoSyncEnabled(false);
+        setDriveSyncError(detailedError);
+        showToast(detailedError);
+      } else {
+        setNeedsDriveAuth(true);
+        setDriveAutoSyncEnabled(false);
+        setLoginErrorMessage(detailedError);
+      }
+    } finally {
+      setIsLoggingIn(false);
+      setLoginStatusText(null);
+    }
+  };
+
+  const handleSyncFromAlert = () => {
+    if (needsDriveAuth) {
+      void handleGoogleSignIn();
+      return;
+    }
+    if (!driveAutoSyncEnabled) {
+      setPendingModal({ type: 'drive-enable-autosync' });
+      return;
+    }
+    void syncToDrivePrimary(false);
+  };
+
+  const handleGoogleLogout = async () => {
+    if (stateRef.current) {
+      saveAppState(stateRef.current);
+    }
+    await logout();
+    driveFileIdRef.current = null;
+    setDriveUser(null);
+    setVerifiedFallbackUser(null);
+    setIsSessionUnlocked(false);
+    setNeedsDriveAuth(true);
+    setAppState(null);
+    setDriveAutoSyncEnabled(false);
+    setDriveSyncError(null);
+    setLoginErrorMessage(null);
+  };
+
+  const handleToggleDriveAutoSync = () => {
+    if (driveAutoSyncEnabled) {
+      setDriveAutoSyncEnabled(false);
+      setDriveSyncError(
+        'Google Drive 3 sn otomatik kaydı durduruldu. Yeniden başlatmak için Eşitle butonuna tıklayın.'
+      );
+      showToast('3 saniyelik Google Drive otomatik kaydı durduruldu.');
+    } else {
+      setPendingModal({ type: 'drive-enable-autosync' });
+    }
+  };
+
+  const handleConfirmEnableDriveAutoSync = async () => {
+    setPendingModal(null);
+    setDriveAutoSyncEnabled(true);
+    setDriveSyncError(null);
+    await syncToDrivePrimary(false);
+  };
+
+  const handleConfirmManualDriveSave = async () => {
+    setPendingModal(null);
+    await syncToDrivePrimary(false);
+  };
+
+  const handleConfirmCreateDriveSnapshot = async () => {
+    setPendingModal(null);
+    if (!stateRef.current || needsDriveAuthRef.current) {
+      setNeedsDriveAuth(true);
+      return;
+    }
+    setIsDriveSyncing(true);
+    try {
+      const now = new Date();
+      const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+        now.getDate()
+      ).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}-${String(
+        now.getMinutes()
+      ).padStart(2, '0')}-${String(now.getSeconds()).padStart(2, '0')}`;
+      const fileName = `esnaf-defteri-kayit-${stamp}.json`;
+      const created = await createDriveJsonFile(fileName, stateRef.current);
+      setLastDriveSavedAt(new Date().toISOString());
+      showToast(`Google Drive’da yeni kayıt oluşturuldu: ${created.name}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message === 'AUTH_REQUIRED') {
+        setNeedsDriveAuth(true);
+        setAppState(null);
+        setDriveAutoSyncEnabled(false);
+        setLoginErrorMessage('Google Drive oturumu sona erdi. Lütfen tekrar giriş yapın.');
+      } else {
+        showToast('Google Drive’da yeni kayıt oluşturulamadı.');
+      }
+    } finally {
+      setIsDriveSyncing(false);
+    }
+  };
+
+  const fetchDriveFilesList = async () => {
+    setDriveFilesLoading(true);
+    setDriveFilesError(null);
+    try {
+      const files = await listAppDriveFiles();
+      setDriveFiles(files);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message === 'AUTH_REQUIRED') {
+        setNeedsDriveAuth(true);
+        setAppState(null);
+        setDriveAutoSyncEnabled(false);
+        setDriveLoadOpen(false);
+        setLoginErrorMessage('Google Drive oturumu sona erdi. Lütfen tekrar giriş yapın.');
+      } else {
+        setDriveFilesError('Google Drive dosyaları listelenemedi.');
+      }
+    } finally {
+      setDriveFilesLoading(false);
+    }
+  };
+
+  const handleOpenDriveLoadModal = () => {
+    setDriveLoadOpen(true);
+    void fetchDriveFilesList();
+  };
+
+  const handleConfirmLoadDriveFile = async (file: DriveFileSummary) => {
+    setDriveFilesLoading(true);
+    setDriveFilesError(null);
+    try {
+      const loaded = await readDriveJsonFile(file.id);
+      if (
+        !loaded ||
+        !Array.isArray(loaded.products) ||
+        !Array.isArray(loaded.people) ||
+        !Array.isArray(loaded.periods) ||
+        loaded.periods.length === 0
+      ) {
+        setDriveFilesError('Seçilen dosya geçerli bir Esnaf Defteri kaydı içermiyor.');
+        return;
+      }
+      if (file.name === PRIMARY_DRIVE_FILE_NAME) {
+        driveFileIdRef.current = file.id;
+      }
+      const { state: migrated } = normalizeAndMigrateState(loaded);
+      const { savedAt, saveCount } = saveAppState(migrated);
+      setAppState({
+        ...migrated,
+        lastSavedAt: savedAt,
+        saveCount,
+      });
+      setSelectedPersonId(migrated.people[0]?.id ?? '');
+      setDriveLoadOpen(false);
+      showToast(`${file.name} dosyası Google Drive’dan yüklendi.`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message === 'AUTH_REQUIRED') {
+        setNeedsDriveAuth(true);
+        setAppState(null);
+        setDriveAutoSyncEnabled(false);
+        setDriveLoadOpen(false);
+        setLoginErrorMessage('Google Drive oturumu sona erdi. Lütfen tekrar giriş yapın.');
+      } else {
+        setDriveFilesError('Seçili dosya Google Drive’dan okunamadı.');
+      }
+    } finally {
+      setDriveFilesLoading(false);
+    }
+  };
+
+  const handleAddAuthorizedEmail = (email: string) => {
+    const normalized = normalizeEmail(email);
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const nextEmails = getAuthorizedEmails({
+        authorizedEmails: [...(prev.authorizedEmails ?? []), normalized],
+      });
+      return { ...prev, authorizedEmails: nextEmails };
+    });
+    showToast(`${normalized} yetkili Gmail listesine eklendi.`);
+  };
+
+  const handleRemoveAuthorizedEmail = (email: string) => {
+    const normalized = normalizeEmail(email);
+    if (normalized === PRIMARY_OWNER_EMAIL) return;
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const nextEmails = getAuthorizedEmails(prev).filter((e) => e !== normalized);
+      return { ...prev, authorizedEmails: nextEmails };
+    });
+    showToast(`${normalized} yetkili Gmail listesinden çıkarıldı.`);
+  };
+
+  const handleSelectPeriod = (periodId: string) => {
+    setAppState((prev) => (prev ? { ...prev, activePeriodId: periodId } : prev));
+  };
+
+  const handleUpdatePerson = (
+    personId: string,
+    patch: { name?: string; phone?: string }
+  ) => {
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            people: prev.people.map((p) => (p.id === personId ? { ...p, ...patch } : p)),
+          }
+        : prev
+    );
+  };
+
+  const handleAddPerson = (name: string, phone: string) => {
+    if (!appState) return;
+    const maxOrder = appState.people.reduce((max, p) => Math.max(max, p.orderNo), 0);
+    const newPerson: Person = {
+      id: `person-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      orderNo: maxOrder + 1,
+      name,
+      phone,
+    };
+
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            people: [...prev.people, newPerson],
+            periods: prev.periods.map((period) =>
+              period.status === 'open'
+                ? {
+                    ...period,
+                    accounts: {
+                      ...period.accounts,
+                      [newPerson.id]: createEmptyAccount(newPerson.id, 0),
+                    },
+                  }
+                : period
+            ),
+          }
+        : prev
+    );
+
+    setSelectedPersonId(newPerson.id);
+    showToast(`${name} kişi listesine eklendi.`);
+  };
+
+  const handleConfirmRemovePerson = (person: Person) => {
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            people: prev.people.filter((p) => p.id !== person.id),
+          }
+        : prev
+    );
+    setPendingModal(null);
+    showToast(`${person.name} listeden çıkarıldı.`);
+  };
+
+  const handleAddProduct = (name: string, price: number, unit: string) => {
+    const newProduct: Product = {
+      id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      price,
+      unit,
+    };
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            products: [...prev.products, newProduct],
+          }
+        : prev
+    );
+    showToast(`${name} tüm kişiler için ürün listesine eklendi.`);
+  };
+
+  const handleUpdateProduct = (
+    productId: string,
+    patch: { name?: string; price?: number; unit?: string }
+  ) => {
+    if (!appState) return;
+    const targetProduct = appState.products.find((p) => p.id === productId);
+    const isPriceChanged =
+      targetProduct !== undefined &&
+      patch.price !== undefined &&
+      patch.price !== targetProduct.price;
+    const nowIso = new Date().toISOString();
+
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            products: prev.products.map((prod) => {
+              if (prod.id !== productId) return prod;
+              if (patch.price !== undefined && patch.price !== prod.price) {
+                return {
+                  ...prod,
+                  ...patch,
+                  previousPrice: prod.price,
+                  priceUpdatedAt: nowIso,
+                };
+              }
+              return { ...prod, ...patch };
+            }),
+          }
+        : prev
+    );
+
+    if (isPriceChanged && targetProduct && patch.price !== undefined) {
+      showToast(
+        `${targetProduct.name} fiyatı ${formatCurrency(targetProduct.price)} → ${formatCurrency(patch.price)} olarak güncellendi.`
+      );
+    }
+  };
+
+  const handleConfirmRemoveProduct = (product: Product) => {
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            products: prev.products.filter((prod) => prod.id !== product.id),
+          }
+        : prev
+    );
+    setPendingModal(null);
+    showToast(`${product.name} ürün listesinden çıkarıldı.`);
+  };
+
+  const handleUpdatePaidAmount = (personId: string, paidAmount: number) => {
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            periods: prev.periods.map((period) => {
+              if (period.id !== prev.activePeriodId || period.status === 'closed') {
+                return period;
+              }
+              const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+              if (existing.isClosed) return period;
+              return {
+                ...period,
+                accounts: {
+                  ...period.accounts,
+                  [personId]: {
+                    ...existing,
+                    paidAmount,
+                  },
+                },
+              };
+            }),
+          }
+        : prev
+    );
+  };
+
+  const handleSetTodayProductQty = (
+    personId: string,
+    productId: string,
+    targetTodayQty: number
+  ) => {
+    if (!appState) return;
+    const product = appState.products.find((p) => p.id === productId);
+    if (!product) return;
+
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            periods: prev.periods.map((period) => {
+        if (period.id !== prev.activePeriodId || period.status === 'closed') {
+          return period;
+        }
+        const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+        if (existing.isClosed) return period;
+
+        const currentTotalQty = existing.quantities[productId] ?? 0;
+        const currentTodayQty =
+          getAccountTodayStats(existing).todayQuantities[productId] ?? 0;
+        const deltaQty = targetTodayQty - currentTodayQty;
+        if (deltaQty === 0) return period;
+
+        const effectiveDelta =
+          currentTotalQty + deltaQty < 0 ? -currentTotalQty : deltaQty;
+        if (effectiveDelta === 0) return period;
+
+        const nextTotalQty = currentTotalQty + effectiveDelta;
+        const todayKey = getLocalDateKey(new Date());
+        const nowIso = new Date().toISOString();
+
+        let nextLogs: LedgerLogEntry[] = [...existing.logs];
+        let amountDelta = 0;
+
+        if (effectiveDelta > 0) {
+          const entryAmount = effectiveDelta * product.price;
+          amountDelta = entryAmount;
+
+          const existingTodayIndex = nextLogs.findIndex(
+            (log) =>
+              log.productId === productId &&
+              log.unitPrice === product.price &&
+              getLocalDateKey(log.timestamp) === todayKey
+          );
+
+          if (existingTodayIndex >= 0) {
+            const targetLog = nextLogs[existingTodayIndex];
+            const updatedDelta = targetLog.deltaQty + effectiveDelta;
+            nextLogs = nextLogs.map((log, idx) =>
+              idx === existingTodayIndex
+                ? {
+                    ...log,
+                    timestamp: nowIso,
+                    productName: product.name,
+                    deltaQty: updatedDelta,
+                    totalAmount: updatedDelta * product.price,
+                  }
+                : log
+            );
+          } else {
+            const newLog: LedgerLogEntry = {
+              id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              timestamp: nowIso,
+              personId,
+              productId,
+              productName: product.name,
+              deltaQty: effectiveDelta,
+              unitPrice: product.price,
+              totalAmount: entryAmount,
+            };
+            nextLogs = [newLog, ...nextLogs];
+          }
+        } else {
+          let remainingToDeduct = Math.abs(effectiveDelta);
+
+          const todayCandidateIndices = nextLogs
+            .map((log, idx) => ({ log, idx }))
+            .filter(
+              ({ log }) =>
+                log.productId === productId &&
+                log.deltaQty > 0 &&
+                getLocalDateKey(log.timestamp) === todayKey
+            )
+            .sort((a, b) => {
+              const aMatchesCurrent = a.log.unitPrice === product.price ? 0 : 1;
+              const bMatchesCurrent = b.log.unitPrice === product.price ? 0 : 1;
+              if (aMatchesCurrent !== bMatchesCurrent) {
+                return aMatchesCurrent - bMatchesCurrent;
+              }
+              return (
+                new Date(b.log.timestamp).getTime() -
+                new Date(a.log.timestamp).getTime()
+              );
+            })
+            .map((item) => item.idx);
+
+          const indicesToRemove = new Set<number>();
+
+          for (const idx of todayCandidateIndices) {
+            if (remainingToDeduct <= 0) break;
+            const log = nextLogs[idx];
+            const take = Math.min(log.deltaQty, remainingToDeduct);
+            const newQty = log.deltaQty - take;
+            amountDelta -= take * log.unitPrice;
+            remainingToDeduct -= take;
+
+            if (newQty === 0) {
+              indicesToRemove.add(idx);
+            } else {
+              nextLogs[idx] = {
+                ...log,
+                deltaQty: newQty,
+                totalAmount: newQty * log.unitPrice,
+              };
+            }
+          }
+
+          if (indicesToRemove.size > 0) {
+            nextLogs = nextLogs.filter((_, idx) => !indicesToRemove.has(idx));
+          }
+
+          if (remainingToDeduct > 0) {
+            const pastLog = nextLogs.find(
+              (log) =>
+                log.productId === productId &&
+                log.deltaQty > 0 &&
+                getLocalDateKey(log.timestamp) !== todayKey
+            );
+            const adjustmentUnitPrice = pastLog ? pastLog.unitPrice : product.price;
+            const adjustmentAmount = -remainingToDeduct * adjustmentUnitPrice;
+            amountDelta += adjustmentAmount;
+
+            const existingNegTodayIndex = nextLogs.findIndex(
+              (log) =>
+                log.productId === productId &&
+                log.deltaQty < 0 &&
+                log.unitPrice === adjustmentUnitPrice &&
+                getLocalDateKey(log.timestamp) === todayKey
+            );
+
+            if (existingNegTodayIndex >= 0) {
+              const targetLog = nextLogs[existingNegTodayIndex];
+              const updatedDelta = targetLog.deltaQty - remainingToDeduct;
+              nextLogs[existingNegTodayIndex] = {
+                ...targetLog,
+                timestamp: nowIso,
+                deltaQty: updatedDelta,
+                totalAmount: updatedDelta * adjustmentUnitPrice,
+              };
+            } else {
+              const correctionLog: LedgerLogEntry = {
+                id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                timestamp: nowIso,
+                personId,
+                productId,
+                productName: product.name,
+                deltaQty: -remainingToDeduct,
+                unitPrice: adjustmentUnitPrice,
+                totalAmount: adjustmentAmount,
+              };
+              nextLogs = [correctionLog, ...nextLogs];
+            }
+          }
+        }
+
+        const nextProductsTotal = Math.max(
+          0,
+          existing.productsTotalAmount + amountDelta
+        );
+
+        return {
+          ...period,
+          accounts: {
+            ...period.accounts,
+            [personId]: {
+              ...existing,
+              quantities: {
+                ...existing.quantities,
+                [productId]: nextTotalQty,
+              },
+              productsTotalAmount: nextProductsTotal,
+              logs: nextLogs,
+            },
+          },
+        };
+      }),
+          }
+        : prev
+    );
+  };
+
+  const handleClearTodayPerson = (personId: string) => {
+    if (!appState) return;
+    const todayKey = getLocalDateKey(new Date());
+    const person = appState.people.find((p) => p.id === personId);
+
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            periods: prev.periods.map((period) => {
+              if (period.id !== prev.activePeriodId || period.status === 'closed') {
+                return period;
+              }
+              const existing = period.accounts[personId];
+              if (!existing || existing.isClosed) return period;
+
+              const todayLogs = existing.logs.filter(
+                (l) => getLocalDateKey(l.timestamp) === todayKey
+              );
+              if (todayLogs.length === 0) return period;
+
+              const nextQuantities = { ...existing.quantities };
+              let nextProductsTotal = existing.productsTotalAmount;
+
+              for (const log of todayLogs) {
+                nextQuantities[log.productId] = Math.max(
+                  0,
+                  (nextQuantities[log.productId] ?? 0) - log.deltaQty
+                );
+                nextProductsTotal = Math.max(0, nextProductsTotal - log.totalAmount);
+              }
+
+              const pastLogs = existing.logs.filter(
+                (l) => getLocalDateKey(l.timestamp) !== todayKey
+              );
+
+              return {
+                ...period,
+                accounts: {
+                  ...period.accounts,
+                  [personId]: {
+                    ...existing,
+                    quantities: nextQuantities,
+                    productsTotalAmount: nextProductsTotal,
+                    logs: pastLogs,
+                  },
+                },
+              };
+            }),
+          }
+        : prev
+    );
+
+    if (person) {
+      showToast(`${person.name} için bugünkü veri girişi temizlendi.`);
+    }
+  };
+
+  const handleTogglePersonClosed = (personId: string) => {
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            periods: prev.periods.map((period) => {
+              if (period.id !== prev.activePeriodId || period.status === 'closed') {
+                return period;
+              }
+              const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+              const nextClosed = !existing.isClosed;
+              return {
+                ...period,
+                accounts: {
+                  ...period.accounts,
+                  [personId]: {
+                    ...existing,
+                    isClosed: nextClosed,
+                    closedAt: nextClosed ? new Date().toISOString() : undefined,
+                  },
+                },
+              };
+            }),
+          }
+        : prev
+    );
+  };
+
+  const createNextPeriodFrom = (
+    closedPeriod: Period,
+    people: Person[],
+    products: Product[]
+  ): Period => {
+    const { year, month } = getNextYearMonth(closedPeriod.year, closedPeriod.month);
+    const nextId = getPeriodId(year, month);
+    const nextAccounts: Record<string, PersonPeriodAccount> = {};
+
+    for (const person of people) {
+      const prevAccount = closedPeriod.accounts[person.id];
+      const totals = getAccountTotals(prevAccount);
+      nextAccounts[person.id] = createEmptyAccount(person.id, totals.remaining);
+    }
+
+    return {
+      id: nextId,
+      label: getPeriodLabel(year, month),
+      year,
+      month,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+      accounts: nextAccounts,
+      productsSnapshot: [...products],
+    };
+  };
+
+  const handleConfirmClosePeriod = () => {
+    const nowIso = new Date().toISOString();
+
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const current = prev.periods.find((p) => p.id === prev.activePeriodId);
+      if (!current || current.status === 'closed') return prev;
+
+      const lockedAccounts: Record<string, PersonPeriodAccount> = {};
+      for (const person of prev.people) {
+        const existing = current.accounts[person.id] ?? createEmptyAccount(person.id, 0);
+        lockedAccounts[person.id] = {
+          ...existing,
+          isClosed: true,
+          closedAt: existing.closedAt ?? nowIso,
+        };
+      }
+
+      const snapshotProducts: Product[] = [...prev.products];
+      const snapshotIds = new Set(snapshotProducts.map((p) => p.id));
+
+      for (const acc of Object.values(lockedAccounts)) {
+        for (const log of acc.logs) {
+          if (!snapshotIds.has(log.productId)) {
+            snapshotIds.add(log.productId);
+            snapshotProducts.push({
+              id: log.productId,
+              name: `${log.productName} (Silinen)`,
+              price: log.unitPrice,
+              unit: 'Adet',
+            });
+          }
+        }
+      }
+
+      const closedPeriod: Period = {
+        ...current,
+        status: 'closed',
+        closedAt: nowIso,
+        accounts: lockedAccounts,
+        productsSnapshot: snapshotProducts,
+      };
+
+      const nextPeriod = createNextPeriodFrom(closedPeriod, prev.people, prev.products);
+      const updatedPeriods = prev.periods.map((p) =>
+        p.id === closedPeriod.id ? closedPeriod : p
+      );
+
+      const nextState: AppState = {
+        ...prev,
+        periods: [...updatedPeriods, nextPeriod],
+        activePeriodId: nextPeriod.id,
+      };
+      saveAppState(nextState);
+      return nextState;
+    });
+
+    setPendingModal(null);
+    showToast('Dönem kapatıldı, veriler kilitlendi ve bakiyeler yeni aya devredildi.');
+  };
+
+  const handleStartNewPeriodIfNoneOpen = () => {
+    if (!appState) return;
+    const latest = appState.periods[appState.periods.length - 1];
+    if (!latest || latest.status === 'open') return;
+    const nextPeriod = createNextPeriodFrom(latest, appState.people, appState.products);
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            periods: [...prev.periods, nextPeriod],
+            activePeriodId: nextPeriod.id,
+          }
+        : prev
+    );
+    showToast(`${nextPeriod.label} dönemi açıldı.`);
+  };
+
+  const handleImportBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as AppState;
+      if (
+        !parsed ||
+        !Array.isArray(parsed.products) ||
+        !Array.isArray(parsed.people) ||
+        !Array.isArray(parsed.periods) ||
+        parsed.periods.length === 0
+      ) {
+        showToast('Geçersiz yedek dosyası formatı.');
+        return;
+      }
+      const { state: migrated } = normalizeAndMigrateState(parsed);
+      const { savedAt, saveCount } = saveAppState(migrated);
+      setAppState({
+        ...migrated,
+        lastSavedAt: savedAt,
+        saveCount,
+      });
+      setSelectedPersonId(migrated.people[0]?.id ?? '');
+      showToast('Yedek dosyası başarıyla yüklendi.');
+    } catch {
+      showToast('Yedek dosyası okunamadı.');
+    }
+  };
+
+  const closePeriodDetails = useMemo(() => {
+    if (!appState || !activePeriod) return [];
+    let gross = 0;
+    let paid = 0;
+    let remaining = 0;
+    for (const person of appState.people) {
+      const t = getAccountTotals(activePeriod.accounts[person.id]);
+      gross += t.grossTotal;
+      paid += t.paid;
+      remaining += t.remaining;
+    }
+    const nextYm = getNextYearMonth(activePeriod.year, activePeriod.month);
+    return [
+      { label: 'Kapatılacak Dönem', value: activePeriod.label },
+      { label: 'Yeni Açılacak Dönem', value: getPeriodLabel(nextYm.year, nextYm.month) },
+      { label: 'Dönem Toplam Hesap', value: formatCurrency(gross) },
+      { label: 'Toplam Ödenen', value: formatCurrency(paid) },
+      { label: 'Yeni Aya Devredecek Bakiye', value: formatCurrency(remaining) },
+    ];
+  }, [activePeriod, appState]);
+
+  if (!isSessionUnlocked || !appState || !activePeriod) {
+    return (
+      <LoginGate
+        onLogin={() => void handleGoogleSignIn()}
+        onContinueWithoutDrive={
+          verifiedFallbackUser ? handleContinueWithoutDrive : undefined
+        }
+        verifiedUserEmail={verifiedFallbackUser?.email ?? null}
+        isBusy={isLoggingIn}
+        statusText={loginStatusText}
+        errorMessage={loginErrorMessage}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <div className="sticky top-0 z-40">
+        <AnimatePresence>
+          {driveSyncError && (
+            <motion.div
+              key="drive-sync-warning"
+              initial={{ opacity: 0, y: -48 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -48 }}
+              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              role="alert"
+              className="animate-alert-flash border-b border-red-400 text-white"
+            >
+              <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-6 py-2.5">
+                <div className="flex items-center gap-2.5 text-xs font-semibold sm:text-sm">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-white" aria-hidden="true" />
+                  <span>{driveSyncError}</span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSyncFromAlert}
+                    disabled={isLoggingIn || isDriveSyncing}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-red-700 shadow-xs whitespace-nowrap transition-colors hover:bg-red-50 disabled:opacity-70"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${isLoggingIn || isDriveSyncing ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {isLoggingIn
+                        ? 'Giriş Yapılıyor...'
+                        : isDriveSyncing
+                          ? 'Eşitleniyor...'
+                          : needsDriveAuth
+                            ? 'Google Girişi Yap ve Eşitle'
+                            : 'Eşitle'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDriveSyncError(null)}
+                    aria-label="Uyarıyı kapat"
+                    className="rounded-md p-1 text-red-100 hover:bg-red-700/60 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <TopBar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onManualSave={handleManualSave}
+          justSaved={justSaved}
+        />
+      </div>
+
+      <WorkspaceToolbar
+        periods={appState.periods}
+        activePeriod={activePeriod}
+        onSelectPeriod={handleSelectPeriod}
+        onRequestClosePeriod={() => setPendingModal({ type: 'close-period' })}
+        onRequestReopenOrStartPeriod={handleStartNewPeriodIfNoneOpen}
+        onExportExcel={() =>
+          exportPeriodToExcel(activePeriod, appState.people, appState.products)
+        }
+        onDownloadBackup={() => downloadJsonBackup(appState)}
+        onImportBackup={handleImportBackup}
+        lastSavedAt={appState.lastSavedAt}
+        needsDriveAuth={needsDriveAuth}
+        isLoggingIn={isLoggingIn}
+        driveUserEmail={driveUser?.email ?? null}
+        driveAutoSyncEnabled={driveAutoSyncEnabled}
+        isDriveSyncing={isDriveSyncing}
+        lastDriveSavedAt={lastDriveSavedAt}
+        onGoogleSignIn={handleGoogleSignIn}
+        onGoogleLogout={handleGoogleLogout}
+        onToggleDriveAutoSync={handleToggleDriveAutoSync}
+        onRequestDriveManualSave={() => setPendingModal({ type: 'drive-manual-save' })}
+        onRequestDriveNewSnapshot={() => setPendingModal({ type: 'drive-new-snapshot' })}
+        onOpenDriveLoadModal={handleOpenDriveLoadModal}
+        authorizedEmailsCount={getAuthorizedEmails(appState).length}
+        onOpenAuthorizedEmails={() => setAuthEmailsModalOpen(true)}
+      />
+
+      {toastMessage && (
+        <div className="mx-auto mt-4 max-w-[1440px] px-6">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+              <span>{toastMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToastMessage(null)}
+              aria-label="Bildirimi kapat"
+              className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main>
+        {activeTab === 'ledger' && (
+          <LedgerWorkspace
+            period={activePeriod}
+            products={appState.products}
+            people={appState.people}
+            selectedPersonId={selectedPersonId}
+            onSelectPerson={setSelectedPersonId}
+            onSetTodayProductQty={handleSetTodayProductQty}
+            onClearTodayPerson={handleClearTodayPerson}
+          />
+        )}
+
+        {activeTab === 'accounts' && (
+          <AccountsView
+            period={activePeriod}
+            people={appState.people}
+            onUpdatePaidAmount={handleUpdatePaidAmount}
+            onTogglePersonClosed={handleTogglePersonClosed}
+          />
+        )}
+
+        {activeTab === 'people' && (
+          <PeopleManager
+            people={appState.people}
+            onAddPerson={handleAddPerson}
+            onUpdatePerson={handleUpdatePerson}
+            onRequestRemovePerson={(person) =>
+              setPendingModal({ type: 'remove-person', person })
+            }
+          />
+        )}
+
+        {activeTab === 'products' && (
+          <ProductsManager
+            products={appState.products}
+            onAddProduct={handleAddProduct}
+            onUpdateProduct={handleUpdateProduct}
+            onRequestRemoveProduct={(product) =>
+              setPendingModal({ type: 'remove-product', product })
+            }
+          />
+        )}
+
+        {activeTab === 'history' && (
+          <HistoryView
+            periods={appState.periods}
+            period={activePeriod}
+            people={appState.people}
+            onSelectPeriod={handleSelectPeriod}
+          />
+        )}
+      </main>
+
+      <ConfirmModal
+        isOpen={pendingModal?.type === 'close-period'}
+        title="Dönemi Kapat ve Yeni Döneme Devret"
+        description="Dönemler ayın 15'inden 15'ine işlemektedir. Bu işlem mevcut döneme ait tüm kişi hesaplarını kalıcı olarak kilitleyip salt okunur hale getirecek ve kalan bakiyeleri otomatik olarak bir sonraki 15-15 dönemine devredecektir."
+        details={closePeriodDetails}
+        confirmLabel="Dönemi Kapat ve Devret"
+        tone="warning"
+        onConfirm={handleConfirmClosePeriod}
+        onCancel={() => setPendingModal(null)}
+      />
+
+      <ConfirmModal
+        isOpen={pendingModal?.type === 'remove-person'}
+        title="Kişiyi Listeden Çıkar"
+        description={
+          pendingModal?.type === 'remove-person'
+            ? `"${pendingModal.person.name}" adlı kişiyi aktif listeden çıkarmak istediğinize emin misiniz?`
+            : ''
+        }
+        confirmLabel="Kişiyi Çıkar"
+        tone="danger"
+        onConfirm={() => {
+          if (pendingModal?.type === 'remove-person') {
+            handleConfirmRemovePerson(pendingModal.person);
+          }
+        }}
+        onCancel={() => setPendingModal(null)}
+      />
+
+      <ConfirmModal
+        isOpen={pendingModal?.type === 'remove-product'}
+        title="Ürünü Ana Menüden Çıkar"
+        description={
+          pendingModal?.type === 'remove-product'
+            ? `"${pendingModal.product.name}" ürünü ana listeden çıkarılacak ve bundan sonraki yeni veri girişlerinde görünmeyecektir. Bu andan önceki kayıtlardaki adet, fiyat ve hesap tutarları kesinlikle değiştirilmeden korunacaktır.`
+            : ''
+        }
+        confirmLabel="Ürünü Çıkar"
+        tone="danger"
+        onConfirm={() => {
+          if (pendingModal?.type === 'remove-product') {
+            handleConfirmRemoveProduct(pendingModal.product);
+          }
+        }}
+        onCancel={() => setPendingModal(null)}
+      />
+
+      <ConfirmModal
+        isOpen={pendingModal?.type === 'drive-enable-autosync'}
+        title="Google Drive 3 Saniyelik Otomatik Kayıt Onayı"
+        description={`Her 3 saniyede bir verilerinizin Google Drive hesabınızdaki "${PRIMARY_DRIVE_FILE_NAME}" dosyasına otomatik olarak kaydedilmesini ve güncellenmesini onaylıyor musunuz?`}
+        details={[
+          { label: 'Hedef Dosya', value: PRIMARY_DRIVE_FILE_NAME },
+          { label: 'Kayıt Sıklığı', value: '3 saniyede bir' },
+          { label: 'Hesap', value: driveUser?.email ?? 'Google Drive' },
+        ]}
+        confirmLabel="Onayla ve Otomatik Kaydı Başlat"
+        tone="primary"
+        onConfirm={() => void handleConfirmEnableDriveAutoSync()}
+        onCancel={() => setPendingModal(null)}
+      />
+
+      <ConfirmModal
+        isOpen={pendingModal?.type === 'drive-manual-save'}
+        title="Google Drive Dosyasını Güncelle"
+        description={`Mevcut tüm verileriniz Google Drive’daki "${PRIMARY_DRIVE_FILE_NAME}" dosyasının üzerine yazılarak güncellenecektir. Devam etmek istiyor musunuz?`}
+        details={[
+          { label: 'Hedef Dosya', value: PRIMARY_DRIVE_FILE_NAME },
+          { label: 'Kişi Sayısı', value: `${appState.people.length} kişi` },
+          { label: 'Aktif Dönem', value: activePeriod.label },
+        ]}
+        confirmLabel="Onayla ve Drive’a Kaydet"
+        tone="primary"
+        onConfirm={() => void handleConfirmManualDriveSave()}
+        onCancel={() => setPendingModal(null)}
+      />
+
+      <ConfirmModal
+        isOpen={pendingModal?.type === 'drive-new-snapshot'}
+        title="Google Drive’da Yeni Kayıt Dosyası Oluştur"
+        description="Mevcut durumun ayrı bir yedeği olarak Google Drive hesabınızda tarih ve saat damgalı yeni bir JSON kayıt dosyası oluşturulacaktır."
+        details={[
+          { label: 'İşlem', value: 'Yeni dosya oluşturma' },
+          { label: 'Aktif Dönem', value: activePeriod.label },
+        ]}
+        confirmLabel="Onayla ve Oluştur"
+        tone="primary"
+        onConfirm={() => void handleConfirmCreateDriveSnapshot()}
+        onCancel={() => setPendingModal(null)}
+      />
+
+      <DriveLoadModal
+        isOpen={driveLoadOpen}
+        files={driveFiles}
+        isLoading={driveFilesLoading}
+        error={driveFilesError}
+        onRefresh={() => void fetchDriveFilesList()}
+        onConfirmLoadFile={(file) => void handleConfirmLoadDriveFile(file)}
+        onClose={() => setDriveLoadOpen(false)}
+      />
+
+      <AuthorizedEmailsModal
+        isOpen={authEmailsModalOpen}
+        emails={getAuthorizedEmails(appState)}
+        currentUserEmail={driveUser?.email ?? null}
+        onAddEmail={handleAddAuthorizedEmail}
+        onRemoveEmail={handleRemoveAuthorizedEmail}
+        onClose={() => setAuthEmailsModalOpen(false)}
+      />
+    </div>
+  );
+}
