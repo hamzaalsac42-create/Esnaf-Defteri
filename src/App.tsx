@@ -1,13 +1,18 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Banknote,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Cloud,
   CloudOff,
+  Coffee,
+  Cookie,
+  CupSoda,
   Download,
+  Droplets,
   Eraser,
   FileJson,
   FileSpreadsheet,
@@ -17,15 +22,21 @@ import {
   LogOut,
   Mail,
   MessageCircle,
+  Milk,
   Minus,
+  Package,
   Plus,
+  Printer,
   RefreshCw,
+  Sandwich,
   Save,
   Search,
   ShieldCheck,
+  Ticket,
   Trash2,
   Upload,
   UserPlus,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -559,6 +570,18 @@ function loadAppState(): AppState {
   }
 }
 
+const CASH_PRODUCT_ID = 'cash-entry';
+
+function getBusinessDataSignature(state: AppState): string {
+  return JSON.stringify({
+    products: state.products,
+    people: state.people,
+    periods: state.periods,
+    activePeriodId: state.activePeriodId,
+    authorizedEmails: state.authorizedEmails ?? [],
+  });
+}
+
 function saveAppState(state: AppState): { savedAt: string; saveCount: number } {
   const now = new Date().toISOString();
   const nextSaveCount = (state.saveCount || 0) + 1;
@@ -599,9 +622,12 @@ function exportPeriodToExcel(period: Period, people: Person[], activeProducts: P
         seenIds.add(log.productId);
         products.push({
           id: log.productId,
-          name: `${log.productName} (Silinen)`,
+          name:
+            log.productId === CASH_PRODUCT_ID
+              ? 'NAKİT'
+              : `${log.productName} (Silinen)`,
           price: log.unitPrice,
-          unit: 'Adet',
+          unit: log.productId === CASH_PRODUCT_ID ? 'TL' : 'Adet',
         });
       }
     }
@@ -1133,8 +1159,8 @@ function GoogleSignInButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 shadow-2xs whitespace-nowrap transition-colors hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 ${
-        fullWidth ? 'h-11 w-full px-4 text-sm' : 'h-8 shrink-0 px-3 text-xs font-medium'
+      className={`inline-flex items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 shadow-2xs whitespace-nowrap transition-colors hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 ${
+        fullWidth ? 'h-12 w-full px-5 text-base' : 'h-9 shrink-0 px-3.5 text-sm font-medium'
       }`}
     >
       <span className="h-4 w-4 shrink-0" aria-hidden="true">
@@ -1184,35 +1210,35 @@ function LoginGate({
   errorMessage: string | null;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-            <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-12">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-9 shadow-sm">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
+            <ShieldCheck className="h-7 w-7" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Esnaf Defteri
             </h1>
-            <p className="text-xs font-medium text-slate-500">
+            <p className="text-sm font-medium text-slate-500">
               Yetkili Gmail Girişi ve Google Drive Koruması
             </p>
           </div>
         </div>
 
-        <p className="mt-5 text-sm leading-relaxed text-slate-600">
+        <p className="mt-5 text-[15px] leading-relaxed text-slate-600">
           Müşteri kayıtları ve cari hesaplar gizlilik nedeniyle kilitlidir. Verileri görüntülemek ve işlemek için yetkili Gmail hesabınızla giriş yaparak Google Drive bağlantısını etkinleştirin.
         </p>
 
-        <div className="mt-5 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
-          <div className="flex items-start gap-2">
-            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+        <div className="mt-5 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+          <div className="flex items-start gap-2.5">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
             <span>Yalnızca yetkili Gmail hesapları deftere erişebilir; diğer hesaplar engellenir.</span>
           </div>
-          <div className="flex items-start gap-2">
-            <Cloud className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+          <div className="flex items-start gap-2.5">
+            <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
             <span>
-              Giriş yapıldığında Google Drive’daki <strong>{PRIMARY_DRIVE_FILE_NAME}</strong> dosyası otomatik yüklenir ve 3 saniyede bir yedekleme başlar.
+              Giriş yapıldığında Google Drive’daki <strong>{PRIMARY_DRIVE_FILE_NAME}</strong> dosyası otomatik yüklenir ve veri girişi tamamlandıktan 10 sn sonra otomatik yedekleme yapılır.
             </span>
           </div>
         </div>
@@ -1220,14 +1246,14 @@ function LoginGate({
         {errorMessage && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-xs font-medium leading-relaxed text-red-800"
+            className="mt-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium leading-relaxed text-red-800"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
             <span className="break-words">{errorMessage}</span>
           </div>
         )}
 
-        <div className="mt-6 space-y-2.5">
+        <div className="mt-6 space-y-3">
           <GoogleSignInButton
             onClick={onLogin}
             disabled={isBusy}
@@ -1246,7 +1272,7 @@ function LoginGate({
               type="button"
               onClick={onContinueWithoutDrive}
               disabled={isBusy}
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-60"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-60"
             >
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
               <span>
@@ -1256,7 +1282,7 @@ function LoginGate({
           )}
         </div>
 
-        <p className="mt-4 text-center text-[11px] text-slate-400">
+        <p className="mt-4 text-center text-xs text-slate-400">
           Açılan Google penceresinden hesabınızı seçip Google Drive erişim kutucuğunu onaylayın.
         </p>
       </div>
@@ -1648,6 +1674,99 @@ function DriveLoadModal({
   );
 }
 
+function ProductIconBadge({
+  productName,
+  size = 'md',
+}: {
+  productName: string;
+  size?: 'sm' | 'md';
+}) {
+  const normalized = productName.toLocaleUpperCase('tr-TR');
+  let IconComponent = Package;
+  let toneClasses = 'border-slate-200 bg-slate-100 text-slate-700';
+
+  if (normalized.includes('FİŞ') || normalized.includes('BİLET') || normalized.includes('KUPON')) {
+    IconComponent = Ticket;
+    toneClasses = 'border-indigo-200 bg-indigo-50 text-indigo-700';
+  } else if (
+    normalized.includes('KAVURMA') ||
+    normalized.includes('DÖNER') ||
+    normalized.includes('KÖFTE') ||
+    normalized.includes('YEMEK') ||
+    normalized.includes('TAVUK') ||
+    normalized.includes('PİLAV')
+  ) {
+    IconComponent = UtensilsCrossed;
+    toneClasses = 'border-amber-200 bg-amber-50 text-amber-800';
+  } else if (
+    normalized.includes('TOST') ||
+    normalized.includes('SUCUK') ||
+    normalized.includes('SANDVİÇ') ||
+    normalized.includes('EKMEK') ||
+    normalized.includes('POĞAÇA') ||
+    normalized.includes('BÖREK') ||
+    normalized.includes('SİMİT')
+  ) {
+    IconComponent = Sandwich;
+    toneClasses = 'border-orange-200 bg-orange-50 text-orange-700';
+  } else if (
+    normalized.includes('SODA') ||
+    normalized.includes('KOLA') ||
+    normalized.includes('GAZOZ') ||
+    normalized.includes('FANTA') ||
+    normalized.includes('MEYVE')
+  ) {
+    IconComponent = CupSoda;
+    toneClasses = 'border-rose-200 bg-rose-50 text-rose-700';
+  } else if (normalized === 'SU' || normalized.includes(' SU') || normalized.includes('SU ')) {
+    IconComponent = Droplets;
+    toneClasses = 'border-sky-200 bg-sky-50 text-sky-700';
+  } else if (normalized.includes('AYRAN') || normalized.includes('SÜT') || normalized.includes('KEFİR')) {
+    IconComponent = Milk;
+    toneClasses = 'border-cyan-200 bg-cyan-50 text-cyan-700';
+  } else if (
+    normalized.includes('ÇAY') ||
+    normalized.includes('KAHVE') ||
+    normalized.includes('NESCAFE') ||
+    normalized.includes('SALEP')
+  ) {
+    IconComponent = Coffee;
+    toneClasses = 'border-amber-300 bg-amber-50 text-amber-900';
+  } else if (
+    normalized.includes('FOTOKOPİ') ||
+    normalized.includes('ÇIKTI') ||
+    normalized.includes('KAĞIT') ||
+    normalized.includes('BASKI')
+  ) {
+    IconComponent = Printer;
+    toneClasses = 'border-slate-300 bg-slate-100 text-slate-800';
+  } else if (
+    normalized.includes('ÇİKOLATA') ||
+    normalized.includes('BİSKÜVİ') ||
+    normalized.includes('KEK') ||
+    normalized.includes('GOFRET') ||
+    normalized.includes('TATLI')
+  ) {
+    IconComponent = Cookie;
+    toneClasses = 'border-yellow-200 bg-yellow-50 text-yellow-800';
+  } else if (normalized.includes('NAKİT') || normalized.includes('KASA')) {
+    IconComponent = Banknote;
+    toneClasses = 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  }
+
+  const boxClass = size === 'sm' ? 'h-8 w-8 rounded-lg' : 'h-10 w-10 rounded-xl';
+  const iconClass = size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center border ${boxClass} ${toneClasses}`}
+    >
+      <IconComponent className={iconClass} />
+    </span>
+  );
+}
+
 const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
   { id: 'ledger', label: 'Günlük Takip' },
   { id: 'accounts', label: 'Hesap' },
@@ -1668,17 +1787,20 @@ function TopBar({
   justSaved: boolean;
 }) {
   return (
-    <header className="border-b border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-8 px-6 py-3.5">
+    <header className="border-b border-slate-200/90 bg-white/95 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-6 px-6 py-3.5">
         <button
           type="button"
           onClick={() => onSelectTab('ledger')}
-          className="text-left text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
+          className="text-left text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
         >
           Esnaf Defteri
         </button>
 
-        <nav className="flex items-center gap-6 overflow-x-auto" aria-label="Ana menü">
+        <nav
+          className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-slate-200/90 bg-slate-100/90 p-1.5 shadow-inner [perspective:900px]"
+          aria-label="Ana menü"
+        >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -1686,19 +1808,13 @@ function TopBar({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`relative py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900 ${
+                className={`relative rounded-lg px-4 py-2 text-sm sm:text-[15px] whitespace-nowrap shrink-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
                   isActive
-                    ? 'text-slate-900'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'z-10 -translate-y-0.5 scale-[1.03] border-b-2 border-b-emerald-600 bg-white font-bold text-slate-950 shadow-[0_10px_22px_-6px_rgba(15,23,42,0.22),0_3px_8px_-2px_rgba(15,23,42,0.1)] ring-1 ring-slate-300/90'
+                    : 'font-medium text-slate-600 hover:bg-white/70 hover:text-slate-900'
                 }`}
               >
                 {item.label}
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-slate-900"
-                  />
-                )}
               </button>
             );
           })}
@@ -1708,14 +1824,14 @@ function TopBar({
           <button
             type="button"
             onClick={onManualSave}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
               justSaved
                 ? 'bg-emerald-700 text-white'
                 : 'bg-slate-900 text-white hover:bg-slate-800'
             }`}
           >
-            <Save className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{justSaved ? 'Kaydedildi' : 'Şimdi Kaydet'}</span>
+            <Save className="h-4 w-4" aria-hidden="true" />
+            <span>{justSaved ? 'Yedeklendi' : 'Şimdi Kaydet'}</span>
           </button>
         </div>
       </div>
@@ -1786,15 +1902,17 @@ function WorkspaceToolbar({
     }
   };
 
+  const displayBackupTime = lastDriveSavedAt ?? lastSavedAt;
+
   return (
     <section className="border-b border-slate-200 bg-white">
       <div className="mx-auto max-w-[1440px] divide-y divide-slate-100 px-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
           <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <label
                 htmlFor="period-select"
-                className="text-xs font-medium text-slate-500 whitespace-nowrap"
+                className="text-sm font-semibold text-slate-600 whitespace-nowrap"
               >
                 Dönem:
               </label>
@@ -1802,7 +1920,7 @@ function WorkspaceToolbar({
                 id="period-select"
                 value={activePeriod.id}
                 onChange={(e) => onSelectPeriod(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
               >
                 {[...periods].reverse().map((period) => (
                   <option key={period.id} value={period.id}>
@@ -1814,29 +1932,23 @@ function WorkspaceToolbar({
               </select>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span
-                className={
-                  isClosed ? 'font-medium text-amber-700' : 'font-medium text-emerald-700'
-                }
-              >
-                {isClosed ? 'Salt okunur geçmiş dönem' : 'Veri girişine açık'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                Son kayıt: {formatDateTime(lastSavedAt)}
-              </span>
-            </div>
+            <span
+              className={`text-sm font-semibold ${
+                isClosed ? 'text-amber-700' : 'text-emerald-700'
+              }`}
+            >
+              {isClosed ? 'Salt okunur geçmiş dönem' : 'Veri girişine açık'}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {!isClosed ? (
               <button
                 type="button"
                 onClick={onRequestClosePeriod}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-100"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-amber-900 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-100"
               >
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <Lock className="h-4 w-4" aria-hidden="true" />
                 <span>Dönemi Kapat & Yeni Döneme Devret</span>
               </button>
             ) : (
@@ -1844,18 +1956,18 @@ function WorkspaceToolbar({
                 <button
                   type="button"
                   onClick={onRequestReopenPeriod}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap shrink-0 transition-colors hover:bg-emerald-100"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900 whitespace-nowrap shrink-0 transition-colors hover:bg-emerald-100"
                 >
-                  <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <LockOpen className="h-4 w-4" aria-hidden="true" />
                   <span>Dönemi Aç</span>
                 </button>
                 {!hasAnyOpenPeriod && (
                   <button
                     type="button"
                     onClick={onRequestReopenOrStartPeriod}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Plus className="h-4 w-4" aria-hidden="true" />
                     <span>Yeni Dönem Aç</span>
                   </button>
                 )}
@@ -1865,9 +1977,9 @@ function WorkspaceToolbar({
             <button
               type="button"
               onClick={onExportExcel}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+              <FileSpreadsheet className="h-4 w-4 text-emerald-700" aria-hidden="true" />
               <span>Excel İndir (.xlsx)</span>
             </button>
 
@@ -1875,9 +1987,9 @@ function WorkspaceToolbar({
               type="button"
               onClick={onDownloadBackup}
               title="Tüm verileri JSON yedek dosyası olarak indir"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
             >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <Download className="h-4 w-4" aria-hidden="true" />
               <span>Yedek İndir</span>
             </button>
 
@@ -1892,15 +2004,15 @@ function WorkspaceToolbar({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title="Daha önce indirilen JSON yedeğini geri yükle"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
             >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <Upload className="h-4 w-4" aria-hidden="true" />
               <span>Yedek Yükle</span>
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
               {needsDriveAuth ? (
@@ -1912,12 +2024,12 @@ function WorkspaceToolbar({
             </span>
 
             {needsDriveAuth ? (
-              <span className="text-slate-500">
-                3 saniyede bir otomatik ve manuel Drive yedeği için Google hesabınızla bağlanın
+              <span className="text-slate-600">
+                Değişiklikten 10 sn sonra otomatik Drive yedeği için Google hesabınızla bağlanın
               </span>
             ) : (
               <div className="flex flex-wrap items-center gap-2 text-slate-600">
-                <span>{driveUserEmail ?? 'Bağlı hesap'}</span>
+                <span className="font-medium">{driveUserEmail ?? 'Bağlı hesap'}</span>
                 <span aria-hidden="true">·</span>
                 <span
                   className={
@@ -1927,21 +2039,18 @@ function WorkspaceToolbar({
                   }
                 >
                   {isDriveSyncing
-                    ? 'Drive’a kaydediliyor...'
+                    ? 'Drive’a yedekleniyor...'
                     : driveAutoSyncEnabled
-                      ? '3sn otomatik Drive kaydı açık'
-                      : '3sn otomatik Drive kaydı kapalı'}
+                      ? 'Otomatik Drive yedeği aktif'
+                      : 'Otomatik Drive yedeği duraklatıldı'}
                 </span>
-                {lastDriveSavedAt && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">
-                      Son Drive kaydı: {formatDateTime(lastDriveSavedAt)}
-                    </span>
-                  </>
-                )}
               </div>
             )}
+
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span className="font-mono text-sm font-medium text-slate-700 tabular-nums">
+              Son yedekleme: {formatDateTime(displayBackupTime)}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1955,18 +2064,18 @@ function WorkspaceToolbar({
                 <button
                   type="button"
                   onClick={onOpenAuthorizedEmails}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                  <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                   <span>Yetkili Gmail ({authorizedEmailsCount})</span>
                 </button>
                 <button
                   type="button"
                   onClick={onGoogleLogout}
                   title="Google hesabından çıkış yap ve ekranı kilitle"
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
                 >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span>Çıkış</span>
                 </button>
               </>
@@ -1975,7 +2084,7 @@ function WorkspaceToolbar({
                 <button
                   type="button"
                   onClick={onToggleDriveAutoSync}
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors ${
                     driveAutoSyncEnabled
                       ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
                       : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
@@ -1983,8 +2092,8 @@ function WorkspaceToolbar({
                 >
                   <span>
                     {driveAutoSyncEnabled
-                      ? '3sn Drive Kaydını Durdur'
-                      : '3sn Drive Kaydını Başlat'}
+                      ? 'Otomatik Drive Kaydını Durdur'
+                      : 'Otomatik Drive Kaydını Başlat'}
                   </span>
                 </button>
 
@@ -1992,9 +2101,9 @@ function WorkspaceToolbar({
                   type="button"
                   onClick={onRequestDriveManualSave}
                   disabled={isDriveSyncing}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800 disabled:opacity-50"
                 >
-                  <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Cloud className="h-4 w-4" aria-hidden="true" />
                   <span>Drive’a Kaydet</span>
                 </button>
 
@@ -2002,7 +2111,7 @@ function WorkspaceToolbar({
                   type="button"
                   onClick={onRequestDriveNewSnapshot}
                   disabled={isDriveSyncing}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50 disabled:opacity-50"
                 >
                   <span>Yeni Kayıt Oluştur</span>
                 </button>
@@ -2010,18 +2119,18 @@ function WorkspaceToolbar({
                 <button
                   type="button"
                   onClick={onOpenDriveLoadModal}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
                 >
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
                   <span>Drive’dan Yükle</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={onOpenAuthorizedEmails}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                  <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                   <span>Yetkili Gmail ({authorizedEmailsCount})</span>
                 </button>
 
@@ -2029,9 +2138,9 @@ function WorkspaceToolbar({
                   type="button"
                   onClick={onGoogleLogout}
                   title="Google hesabından çıkış yap ve ekranı kilitle"
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
                 >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span>Çıkış</span>
                 </button>
               </>
@@ -2093,36 +2202,45 @@ function ProductEntryCard({
   };
 
   return (
-    <div className="flex w-full flex-col justify-between rounded-lg border border-slate-200 bg-white p-3 sm:w-[228px] shrink-0">
+    <div
+      className={`flex h-full flex-col justify-between rounded-xl border bg-white p-4 transition-colors ${
+        todayQty > 0 ? 'border-emerald-300 ring-1 ring-emerald-200/70' : 'border-slate-200'
+      }`}
+    >
       <div>
-        <div className="flex items-start justify-between gap-2">
-          <span className="text-xs font-bold text-slate-900 leading-snug">
-            {product.name}
-          </span>
-          <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums whitespace-nowrap">
-            {formatCurrency(product.price)}
-          </span>
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ProductIconBadge productName={product.name} size="md" />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold text-slate-900" title={product.name}>
+                {product.name}
+              </div>
+              <div className="font-mono text-sm font-bold text-emerald-800 tabular-nums">
+                {formatCurrency(product.price)}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+        <div className="mt-3 flex items-center justify-between gap-2 text-xs font-medium text-slate-600">
           <span>
-            Önceki: <span className="font-mono font-medium text-slate-700 tabular-nums">{previousQty}</span>
+            Önceki: <span className="font-mono font-semibold text-slate-800 tabular-nums">{previousQty}</span>
           </span>
           <span>
-            Toplam: <span className="font-mono font-semibold text-slate-900 tabular-nums">{totalQty}</span> {product.unit}
+            Toplam: <span className="font-mono font-bold text-slate-950 tabular-nums">{totalQty}</span> {product.unit}
           </span>
         </div>
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2.5">
+      <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
         <button
           type="button"
           disabled={isLocked || todayQty <= minTodayQty}
           onClick={() => handleStep(-1)}
           aria-label={`${product.name} 1 azalt`}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Minus className="h-3.5 w-3.5" />
+          <Minus className="h-4 w-4" />
         </button>
 
         <input
@@ -2149,7 +2267,7 @@ function ProductEntryCard({
             }
           }}
           aria-label={`${product.name} bugünkü adet`}
-          className="h-8 w-full min-w-0 rounded-md border border-slate-300 bg-slate-50 px-2 text-center font-mono text-sm font-bold text-slate-900 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+          className="h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-2 text-center font-mono text-base font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
         />
 
         <button
@@ -2157,9 +2275,99 @@ function ProductEntryCard({
           disabled={isLocked}
           onClick={() => handleStep(1)}
           aria-label={`${product.name} 1 artır`}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-emerald-700 bg-emerald-700 text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-emerald-700 bg-emerald-700 text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CashEntryBar({
+  personName,
+  isLocked,
+  paidAmount,
+  remainingBalance,
+  onAddCashCharge,
+  onAddCashPayment,
+}: {
+  personName: string;
+  isLocked: boolean;
+  paidAmount: number;
+  remainingBalance: number;
+  onAddCashCharge: (amount: number) => void;
+  onAddCashPayment: (amount: number) => void;
+}) {
+  const [cashText, setCashText] = useState('');
+  const parsedAmount = Number(cashText.trim().replace(',', '.'));
+  const isValidAmount = cashText.trim() !== '' && Number.isFinite(parsedAmount) && parsedAmount > 0;
+
+  const handleCharge = () => {
+    if (isLocked || !isValidAmount) return;
+    onAddCashCharge(parsedAmount);
+    setCashText('');
+  };
+
+  const handlePayment = () => {
+    if (isLocked || !isValidAmount) return;
+    onAddCashPayment(parsedAmount);
+    setCashText('');
+  };
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3.5">
+      <div className="flex items-center gap-3">
+        <ProductIconBadge productName="NAKİT" size="md" />
+        <div>
+          <div className="text-sm font-bold text-slate-900">Nakit İşlemi Ekle</div>
+          <div className="text-xs text-slate-500">
+            Ödenen: <span className="font-mono font-semibold text-emerald-700 tabular-nums">{formatCurrency(paidAmount)}</span>
+            <span className="mx-1.5" aria-hidden="true">·</span>
+            Kalan Bakiye: <span className={`font-mono font-bold tabular-nums ${remainingBalance > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{formatCurrency(remainingBalance)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative">
+          <input
+            type="number"
+            min="0"
+            step="1"
+            disabled={isLocked}
+            value={cashText}
+            onChange={(e) => setCashText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleCharge();
+              }
+            }}
+            placeholder="Nakit tutarı (TL)"
+            aria-label={`${personName} nakit tutarı`}
+            className="h-10 w-44 rounded-lg border border-slate-300 bg-slate-50 px-3.5 text-right font-mono text-base font-bold text-slate-950 tabular-nums placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+          />
+        </div>
+
+        <button
+          type="button"
+          disabled={isLocked || !isValidAmount}
+          onClick={handleCharge}
+          className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+        >
+          <Banknote className="h-4 w-4" aria-hidden="true" />
+          <span>Hesaba Nakit Ekle</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={isLocked || !isValidAmount}
+          onClick={handlePayment}
+          className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Nakit Ödeme Al</span>
         </button>
       </div>
     </div>
@@ -2173,6 +2381,8 @@ function LedgerWorkspace({
   selectedPersonId,
   onSelectPerson,
   onSetTodayProductQty,
+  onAddCashCharge,
+  onAddCashPayment,
   onClearTodayPerson,
   onRequestReopenPeriod,
 }: {
@@ -2182,6 +2392,8 @@ function LedgerWorkspace({
   selectedPersonId: string;
   onSelectPerson: (personId: string) => void;
   onSetTodayProductQty: (personId: string, productId: string, targetTodayQty: number) => void;
+  onAddCashCharge: (personId: string, amount: number) => void;
+  onAddCashPayment: (personId: string, amount: number) => void;
   onClearTodayPerson: (personId: string) => void;
   onRequestReopenPeriod: () => void;
 }) {
@@ -2244,7 +2456,7 @@ function LedgerWorkspace({
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
       {isPeriodClosed && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-sm text-amber-950">
           <div className="flex items-center gap-2.5">
             <Lock className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
             <span>
@@ -2252,35 +2464,35 @@ function LedgerWorkspace({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-mono text-xs text-amber-800">
+            <span className="font-mono text-sm text-amber-800">
               Kapanış: {period.closedAt ? formatDateTime(period.closedAt) : '—'}
             </span>
             <button
               type="button"
               onClick={onRequestReopenPeriod}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3.5 py-2 text-sm font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-50"
             >
-              <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <LockOpen className="h-4 w-4" aria-hidden="true" />
               <span>Dönemi Aç</span>
             </button>
           </div>
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
           <div>
-            <h1 className="text-base font-bold text-slate-900">
+            <h1 className="text-xl font-bold text-slate-900">
               Günlük Ürün Girişi · Kişi Listesi
             </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Veri girişi yapmak istediğiniz kişinin üzerine tıklayın; ürünler satır altında yan yana açılır.
+            <p className="mt-0.5 text-sm text-slate-500">
+              Veri girişi yapmak istediğiniz kişinin üzerine tıklayın; ürünler ve nakit girişi satır altında açılır.
             </p>
           </div>
 
           <div className="relative">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
               aria-hidden="true"
             />
             <input
@@ -2288,26 +2500,26 @@ function LedgerWorkspace({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Ad veya sıra no ara..."
-              className="w-60 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              className="w-64 rounded-lg border border-slate-300 bg-white py-2 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
             />
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+          <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
               <tr>
-                <th className="w-12 px-4 py-3 font-semibold">#</th>
-                <th className="px-4 py-3 font-semibold">Ad Soyad</th>
-                <th className="px-4 py-3 text-right font-semibold">Bugünkü Ürün Tutarı</th>
-                <th className="px-4 py-3 text-right font-semibold">Dönem Toplam Hesabı</th>
-                <th className="w-28 px-4 py-3 text-right font-semibold">Temizle</th>
+                <th className="w-14 px-5 py-3.5 font-bold">#</th>
+                <th className="px-5 py-3.5 font-bold">Ad Soyad</th>
+                <th className="px-5 py-3.5 text-right font-bold">Bugünkü Tutar</th>
+                <th className="px-5 py-3.5 text-right font-bold">Dönem Toplam Hesabı</th>
+                <th className="w-32 px-5 py-3.5 text-right font-bold">Temizle</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredPeople.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-12 text-center text-sm text-slate-500">
+                  <td colSpan={5} className="px-5 py-12 text-center text-base text-slate-500">
                     Arama kriterine uygun kişi bulunamadı.
                   </td>
                 </tr>
@@ -2330,37 +2542,37 @@ function LedgerWorkspace({
                           isExpanded ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
                         }`}
                       >
-                        <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">
+                        <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
                           {person.orderNo}
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-2.5">
                             {isExpanded ? (
                               <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
                             ) : (
                               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
                             )}
-                            <span className="font-semibold text-slate-900">{person.name}</span>
+                            <span className="text-[15px] font-bold text-slate-900">{person.name}</span>
                             {isRowLocked && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
-                                <Lock className="h-3 w-3" aria-hidden="true" />
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Kapalı</span>
                               </span>
                             )}
                           </div>
                         </td>
                         <td
-                          className={`px-4 py-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                          className={`px-5 py-3.5 text-right font-mono text-base font-bold tabular-nums whitespace-nowrap ${
                             todayStats.todayAmount > 0 ? 'text-emerald-700' : 'text-slate-500'
                           }`}
                         >
                           {formatCurrency(todayStats.todayAmount)}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                        <td className="px-5 py-3.5 text-right font-mono text-base font-bold text-slate-950 tabular-nums whitespace-nowrap">
                           {formatCurrency(totals.grossTotal)}
                         </td>
                         <td
-                          className="px-4 py-3 text-right"
+                          className="px-5 py-3.5 text-right"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
@@ -2368,7 +2580,7 @@ function LedgerWorkspace({
                             disabled={isRowLocked || !hasTodayActivity}
                             onClick={() => onClearTodayPerson(person.id)}
                             title="Bu kişi için bugün girilen veriyi temizle"
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 whitespace-nowrap transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Temizle</span>
@@ -2378,17 +2590,17 @@ function LedgerWorkspace({
 
                       {isExpanded && (
                         <tr className="bg-slate-50/90">
-                          <td colSpan={5} className="px-5 py-4">
+                          <td colSpan={5} className="px-6 py-5">
                             {isRowLocked && (
-                              <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-                                <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
+                                <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
                                 <span>
                                   Bu hesap dönem için kapatılmıştır. Veri girişi salt okunur moddadır.
                                 </span>
                               </div>
                             )}
 
-                            <div className="flex flex-wrap gap-3">
+                            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                               {displayProducts.map((product) => {
                                 const totalQty = account?.quantities[product.id] ?? 0;
                                 const todayQty = todayStats.todayQuantities[product.id] ?? 0;
@@ -2408,10 +2620,19 @@ function LedgerWorkspace({
                               })}
                             </div>
 
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-xs">
-                              <span className="text-slate-600">
+                            <CashEntryBar
+                              personName={person.name}
+                              isLocked={isRowLocked}
+                              paidAmount={totals.paid}
+                              remainingBalance={totals.remaining}
+                              onAddCashCharge={(amount) => onAddCashCharge(person.id, amount)}
+                              onAddCashPayment={(amount) => onAddCashPayment(person.id, amount)}
+                            />
+
+                            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3.5 text-sm">
+                              <span className="text-slate-700">
                                 {person.name} · Bugünkü toplam:{' '}
-                                <span className="font-mono font-bold text-slate-900 tabular-nums">
+                                <span className="font-mono text-base font-bold text-slate-950 tabular-nums">
                                   {formatCurrency(todayStats.todayAmount)}
                                 </span>
                               </span>
@@ -2419,9 +2640,9 @@ function LedgerWorkspace({
                                 type="button"
                                 disabled={isRowLocked || !hasTodayActivity}
                                 onClick={() => onClearTodayPerson(person.id)}
-                                className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
                               >
-                                <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+                                <Eraser className="h-4 w-4" aria-hidden="true" />
                                 <span>Bugünü Temizle</span>
                               </button>
                             </div>
@@ -2437,41 +2658,41 @@ function LedgerWorkspace({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Kayıtlı Kişi</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white shadow-xs sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Kayıtlı Kişi</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
             {summary.totalPeople}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-sm text-slate-500">
             {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
           </p>
         </div>
 
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Bugün Oluşan Tüm Hesap</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Bugün Oluşan Tüm Hesap</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-emerald-700 tabular-nums">
             {formatCurrency(summary.totalTodayAmount)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Bugün girilen ürünlerin toplamı</p>
+          <p className="mt-1 text-sm text-slate-500">Bugün girilen ürün ve nakit toplamı</p>
         </div>
 
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Tüm Dönem Hesap Toplamı</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Tüm Dönem Hesap Toplamı</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
             {formatCurrency(summary.totalGross)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-sm text-slate-500">
             {period.label} (Devir + Ürünler) · Ödenen: {formatCurrency(summary.totalPaid)}
           </p>
         </div>
 
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Bekleyen Ödemelerin Tamamı</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Bekleyen Ödemelerin Tamamı</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-red-700 tabular-nums">
             {formatCurrency(summary.totalPending)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Tahsil edilmeyi bekleyen toplam bakiye</p>
+          <p className="mt-1 text-sm text-slate-500">Tahsil edilmeyi bekleyen toplam bakiye</p>
         </div>
       </div>
     </div>
@@ -2570,21 +2791,21 @@ function AccountsView({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
           <div>
-            <h1 className="text-lg font-bold text-slate-900">
+            <h1 className="text-xl font-bold text-slate-900">
               {period.label} — Hesaplar ve Ödeme Takibi
             </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-sm text-slate-500">
               Toplam dönemlik borçları görüntüleyin, ödenen tutarları girip kalan bakiyeyi otomatik düşürün ve WhatsApp Web ile bildirim gönderin.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
                 aria-hidden="true"
               />
               <input
@@ -2592,7 +2813,7 @@ function AccountsView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Ad, sıra veya telefon ara..."
-                className="w-56 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                className="w-60 rounded-lg border border-slate-300 bg-white py-2 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
               />
             </div>
 
@@ -2609,7 +2830,7 @@ function AccountsView({
                   key={tab.id}
                   type="button"
                   onClick={() => setFilterMode(tab.id)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`rounded-md px-3 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors ${
                     filterMode === tab.id
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2623,21 +2844,21 @@ function AccountsView({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+          <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
               <tr>
-                <th className="w-12 px-4 py-3 font-semibold">#</th>
-                <th className="min-w-[180px] px-4 py-3 font-semibold">Ad Soyad</th>
-                <th className="px-4 py-3 text-right font-semibold">Toplam Dönemlik Borç</th>
-                <th className="w-36 px-4 py-3 text-right font-semibold">Ödenen (TL)</th>
-                <th className="px-4 py-3 text-right font-semibold">Kalan Bakiye</th>
-                <th className="px-4 py-3 text-right font-semibold">İşlemler</th>
+                <th className="w-14 px-5 py-3.5 font-bold">#</th>
+                <th className="min-w-[200px] px-5 py-3.5 font-bold">Ad Soyad</th>
+                <th className="px-5 py-3.5 text-right font-bold">Toplam Dönemlik Borç</th>
+                <th className="w-40 px-5 py-3.5 text-right font-bold">Ödenen (TL)</th>
+                <th className="px-5 py-3.5 text-right font-bold">Kalan Bakiye</th>
+                <th className="px-5 py-3.5 text-right font-bold">İşlemler</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredPeople.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="px-5 py-12 text-center text-base text-slate-500">
                     Arama kriterine uygun kişi bulunamadı.
                   </td>
                 </tr>
@@ -2650,22 +2871,22 @@ function AccountsView({
 
                   return (
                     <tr key={person.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 font-mono text-slate-500 tabular-nums">
+                      <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
                         {person.orderNo}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-slate-900">
+                          <span className="text-[15px] font-bold text-slate-900">
                             {person.name}
                           </span>
                           {isRowLocked && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
-                              <Lock className="h-3 w-3" aria-hidden="true" />
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Kapalı</span>
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-slate-500">
+                        <div className="mt-0.5 text-xs text-slate-500">
                           {person.phone ? (
                             <span className="font-mono">{person.phone}</span>
                           ) : (
@@ -2684,10 +2905,10 @@ function AccountsView({
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-sm font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                      <td className="px-5 py-3.5 text-right font-mono text-base font-bold text-slate-800 tabular-nums whitespace-nowrap">
                         {formatCurrency(totals.grossTotal)}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-5 py-3.5 text-right">
                         <input
                           type="number"
                           min="0"
@@ -2703,17 +2924,17 @@ function AccountsView({
                           }}
                           placeholder="0"
                           aria-label={`${person.name} ödenen tutar`}
-                          className="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                          className="w-32 rounded-lg border border-slate-300 bg-white px-3 py-2 text-right font-mono text-sm font-bold text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
                         />
                       </td>
                       <td
-                        className={`px-4 py-3 text-right font-mono text-sm font-bold tabular-nums whitespace-nowrap ${
+                        className={`px-5 py-3.5 text-right font-mono text-base font-bold tabular-nums whitespace-nowrap ${
                           totals.remaining > 0 ? 'text-red-700' : 'text-emerald-700'
                         }`}
                       >
                         {formatCurrency(totals.remaining)}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-2">
                           {waUrl ? (
                             <a
@@ -2721,9 +2942,9 @@ function AccountsView({
                               target="_blank"
                               rel="noopener noreferrer"
                               title={`WhatsApp Web ile gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
-                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
                             >
-                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <MessageCircle className="h-4 w-4" aria-hidden="true" />
                               <span>WhatsApp Gönder</span>
                             </a>
                           ) : (
@@ -2731,9 +2952,9 @@ function AccountsView({
                               type="button"
                               disabled
                               title="WhatsApp göndermek için Kişi Yönetimi ekranından telefon numarası giriniz"
-                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-400 whitespace-nowrap"
+                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-400 whitespace-nowrap"
                             >
-                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <MessageCircle className="h-4 w-4" aria-hidden="true" />
                               <span>Telefon Yok</span>
                             </button>
                           )}
@@ -2742,7 +2963,7 @@ function AccountsView({
                             <button
                               type="button"
                               onClick={() => onTogglePersonClosed(person.id)}
-                              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
                                 account?.isClosed
                                   ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
                                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -2750,12 +2971,12 @@ function AccountsView({
                             >
                               {account?.isClosed ? (
                                 <>
-                                  <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <LockOpen className="h-4 w-4" aria-hidden="true" />
                                   <span>Hesabı Aç</span>
                                 </>
                               ) : (
                                 <>
-                                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <Lock className="h-4 w-4" aria-hidden="true" />
                                   <span>Hesabı Kapat</span>
                                 </>
                               )}
@@ -2772,39 +2993,39 @@ function AccountsView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Kayıtlı Kişi</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white shadow-xs sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Kayıtlı Kişi</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
             {summary.totalPeople}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-sm text-slate-500">
             {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
           </p>
         </div>
 
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Toplam Dönemlik Borç</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Toplam Dönemlik Borç</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
             {formatCurrency(summary.totalGross)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">{period.label} dönemi toplamı</p>
+          <p className="mt-1 text-sm text-slate-500">{period.label} dönemi toplamı</p>
         </div>
 
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Toplam Ödenen</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Toplam Ödenen</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-emerald-700 tabular-nums">
             {formatCurrency(summary.totalPaid)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Tahsil edilen tutar</p>
+          <p className="mt-1 text-sm text-slate-500">Tahsil edilen tutar</p>
         </div>
 
-        <div className="px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Toplam Kalan Bakiye</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
+        <div className="px-6 py-5">
+          <p className="text-sm font-semibold text-slate-500">Toplam Kalan Bakiye</p>
+          <p className="mt-1.5 font-mono text-3xl font-bold text-red-700 tabular-nums">
             {formatCurrency(summary.totalRemaining)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Bekleyen toplam alacak</p>
+          <p className="mt-1 text-sm text-slate-500">Bekleyen toplam alacak</p>
         </div>
       </div>
     </div>
@@ -2898,15 +3119,15 @@ function PeopleManager({
         </form>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
-          <h2 className="text-sm font-bold text-slate-900">
+          <h2 className="text-base font-bold text-slate-900">
             Kayıtlı Kişiler ({filteredPeople.length})
           </h2>
 
           <div className="relative">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
               aria-hidden="true"
             />
             <input
@@ -2914,53 +3135,53 @@ function PeopleManager({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="İsim veya telefon ara..."
-              className="w-60 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              className="w-64 rounded-lg border border-slate-300 bg-white py-2 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
             />
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
               <tr>
-                <th className="w-16 px-4 py-3 font-semibold">Sıra</th>
-                <th className="min-w-[240px] px-4 py-3 font-semibold">Ad Soyad</th>
-                <th className="min-w-[200px] px-4 py-3 font-semibold">Telefon Numarası</th>
-                <th className="px-4 py-3 text-right font-semibold">İşlem</th>
+                <th className="w-16 px-5 py-3.5 font-bold">Sıra</th>
+                <th className="min-w-[240px] px-5 py-3.5 font-bold">Ad Soyad</th>
+                <th className="min-w-[200px] px-5 py-3.5 font-bold">Telefon Numarası</th>
+                <th className="px-5 py-3.5 text-right font-bold">İşlem</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredPeople.map((person) => (
                 <tr key={person.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-2.5 font-mono text-slate-500 tabular-nums">
+                  <td className="px-5 py-3 font-mono text-sm text-slate-500 tabular-nums">
                     {person.orderNo}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-5 py-3">
                     <input
                       type="text"
                       value={person.name}
                       onChange={(e) => onUpdatePerson(person.id, { name: e.target.value })}
                       aria-label={`${person.orderNo} numaralı kişi adı`}
-                      className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                      className="w-full max-w-xs rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
                     />
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-5 py-3">
                     <input
                       type="tel"
                       value={person.phone}
                       onChange={(e) => onUpdatePerson(person.id, { phone: e.target.value })}
                       placeholder="05XX XXX XX XX"
                       aria-label={`${person.name} telefon numarası`}
-                      className="w-48 rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-800 placeholder:text-slate-300 focus:border-slate-900 focus:outline-none"
+                      className="w-52 rounded-lg border border-slate-200 bg-white px-3.5 py-2 font-mono text-sm text-slate-800 placeholder:text-slate-300 focus:border-slate-900 focus:outline-none"
                     />
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-5 py-3 text-right">
                     <button
                       type="button"
                       onClick={() => onRequestRemovePerson(person)}
-                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
                     >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
                       <span>Kişi Çıkar</span>
                     </button>
                   </td>
@@ -3010,12 +3231,12 @@ function PriceUpdateControl({
         onChange={(e) => setDraft(e.target.value)}
         placeholder={String(product.price)}
         aria-label={`${product.name} yeni birim fiyatı`}
-        className="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
+        className="w-28 rounded-lg border border-slate-300 bg-white px-3 py-2 text-right font-mono text-sm font-bold text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none"
       />
       <button
         type="submit"
         disabled={!hasChanged}
-        className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition-colors ${
           justUpdated
             ? 'bg-emerald-700 text-white'
             : hasChanged
@@ -3025,12 +3246,12 @@ function PriceUpdateControl({
       >
         {justUpdated ? (
           <>
-            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            <Check className="h-4 w-4" aria-hidden="true" />
             <span>Güncellendi</span>
           </>
         ) : (
           <>
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
             <span>Güncelle</span>
           </>
         )}
@@ -3067,9 +3288,9 @@ function ProductsManager({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="max-w-xl">
-          <h1 className="text-lg font-bold text-slate-900">
+          <h1 className="text-xl font-bold text-slate-900">
             Ana Menü · Ürün ve Fiyat Yönetimi
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -3079,7 +3300,7 @@ function ProductsManager({
 
         <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
           <div>
-            <label htmlFor="new-product-name" className="block text-xs font-medium text-slate-600">
+            <label htmlFor="new-product-name" className="block text-sm font-semibold text-slate-700">
               Ürün Adı
             </label>
             <input
@@ -3089,12 +3310,12 @@ function ProductsManager({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Örn: Sandviç"
-              className="mt-1 w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              className="mt-1 w-48 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="new-product-unit" className="block text-xs font-medium text-slate-600">
+            <label htmlFor="new-product-unit" className="block text-sm font-semibold text-slate-700">
               Birim
             </label>
             <input
@@ -3103,12 +3324,12 @@ function ProductsManager({
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
               placeholder="Adet"
-              className="mt-1 w-28 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              className="mt-1 w-28 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="new-product-price" className="block text-xs font-medium text-slate-600">
+            <label htmlFor="new-product-price" className="block text-sm font-semibold text-slate-700">
               Birim Fiyat (TL)
             </label>
             <input
@@ -3120,7 +3341,7 @@ function ProductsManager({
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               placeholder="0.00"
-              className="mt-1 w-32 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              className="mt-1 w-32 rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
             />
           </div>
 
@@ -3134,72 +3355,75 @@ function ProductsManager({
         </form>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="border-b border-slate-200 px-6 py-4">
-          <h2 className="text-sm font-bold text-slate-900">
+          <h2 className="text-base font-bold text-slate-900">
             Tüm Kişilerde Ortak Ürün Kalemleri ({products.length} Kalem)
           </h2>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
               <tr>
-                <th className="w-12 px-4 py-3 font-semibold">#</th>
-                <th className="min-w-[180px] px-4 py-3 font-semibold">Ürün Adı</th>
-                <th className="w-32 px-4 py-3 font-semibold">Birim</th>
-                <th className="px-4 py-3 text-right font-semibold">Güncel Fiyat</th>
-                <th className="px-4 py-3 font-semibold">Fiyat Güncelleme (Yeni Fiyat)</th>
-                <th className="px-4 py-3 text-right font-semibold">İşlem</th>
+                <th className="w-14 px-5 py-3.5 font-bold">#</th>
+                <th className="min-w-[220px] px-5 py-3.5 font-bold">Ürün Adı</th>
+                <th className="w-36 px-5 py-3.5 font-bold">Birim</th>
+                <th className="px-5 py-3.5 text-right font-bold">Güncel Fiyat</th>
+                <th className="px-5 py-3.5 font-bold">Fiyat Güncelleme (Yeni Fiyat)</th>
+                <th className="px-5 py-3.5 text-right font-bold">İşlem</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {products.map((product, index) => (
                 <tr key={product.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-2.5 font-mono text-slate-500 tabular-nums">
+                  <td className="px-5 py-3 font-mono text-sm text-slate-500 tabular-nums">
                     {index + 1}
                   </td>
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="text"
-                      value={product.name}
-                      onChange={(e) => onUpdateProduct(product.id, { name: e.target.value })}
-                      aria-label={`${product.name} ürün adı`}
-                      className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
-                    />
+                  <td className="px-5 py-3">
+                    <div className="flex items-center gap-2.5">
+                      <ProductIconBadge productName={product.name} size="sm" />
+                      <input
+                        type="text"
+                        value={product.name}
+                        onChange={(e) => onUpdateProduct(product.id, { name: e.target.value })}
+                        aria-label={`${product.name} ürün adı`}
+                        className="w-full max-w-xs rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                      />
+                    </div>
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-5 py-3">
                     <input
                       type="text"
                       value={product.unit}
                       onChange={(e) => onUpdateProduct(product.id, { unit: e.target.value })}
                       aria-label={`${product.name} birimi`}
-                      className="w-28 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-slate-900 focus:outline-none"
+                      className="w-28 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-900 focus:outline-none"
                     />
                   </td>
-                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                    <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                  <td className="px-5 py-3 text-right whitespace-nowrap">
+                    <div className="font-mono text-base font-bold text-slate-950 tabular-nums">
                       {formatCurrency(product.price)}
                     </div>
                     {product.priceUpdatedAt && product.previousPrice !== undefined && (
-                      <div className="mt-0.5 text-[11px] text-slate-500">
+                      <div className="mt-0.5 text-xs text-slate-500">
                         Önceki: <span className="font-mono">{formatCurrency(product.previousPrice)}</span> · {formatDateTime(product.priceUpdatedAt)}
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-5 py-3">
                     <PriceUpdateControl
                       product={product}
                       onCommitPrice={(val) => onUpdateProduct(product.id, { price: val })}
                     />
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-5 py-3 text-right">
                     <button
                       type="button"
                       onClick={() => onRequestRemoveProduct(product)}
-                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
                     >
-                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Çıkar</span>
                     </button>
                   </td>
@@ -3314,13 +3538,13 @@ function HistoryView({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
           <div>
-            <h1 className="text-lg font-bold text-slate-900">
+            <h1 className="text-xl font-bold text-slate-900">
               {period.label} — İşlem Geçmişi
             </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-sm text-slate-500">
               {isPeriodClosed
                 ? `${period.label} önceki dönemine ait geçmiş kayıtlar görüntülenmektedir (salt okunur).`
                 : `Yalnızca veri girişine açık olan ${period.label} döneminin günleri listelenmektedir; önceki dönemler için dönem seçebilirsiniz.`}
@@ -3331,7 +3555,7 @@ function HistoryView({
             <div className="flex items-center gap-2">
               <label
                 htmlFor="history-period-select"
-                className="text-xs font-medium text-slate-500 whitespace-nowrap"
+                className="text-sm font-semibold text-slate-600 whitespace-nowrap"
               >
                 Dönem:
               </label>
@@ -3339,7 +3563,7 @@ function HistoryView({
                 id="history-period-select"
                 value={period.id}
                 onChange={(e) => onSelectPeriod(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
               >
                 {[...periods].reverse().map((p) => (
                   <option key={p.id} value={p.id}>
@@ -3355,9 +3579,9 @@ function HistoryView({
               <button
                 type="button"
                 onClick={onRequestReopenPeriod}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-100"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-100"
               >
-                <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <LockOpen className="h-4 w-4" aria-hidden="true" />
                 <span>Dönemi Aç</span>
               </button>
             )}
@@ -3366,7 +3590,7 @@ function HistoryView({
               <button
                 type="button"
                 onClick={() => onSelectPeriod(openPeriod.id)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50"
               >
                 Açık Döneme Dön ({openPeriod.label})
               </button>
@@ -3374,7 +3598,7 @@ function HistoryView({
 
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
                 aria-hidden="true"
               />
               <input
@@ -3382,26 +3606,26 @@ function HistoryView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Kişi ara..."
-                className="w-56 rounded-lg border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                className="w-60 rounded-lg border border-slate-300 bg-white py-2 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
               />
             </div>
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+          <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
               <tr>
-                <th className="w-12 px-4 py-3 font-semibold">#</th>
-                <th className="px-4 py-3 font-semibold">Ad Soyad</th>
-                <th className="px-4 py-3 text-right font-semibold">İşlem Yapılan Gün</th>
-                <th className="px-4 py-3 text-right font-semibold">Dönem Ürün Toplamı</th>
+                <th className="w-14 px-5 py-3.5 font-bold">#</th>
+                <th className="px-5 py-3.5 font-bold">Ad Soyad</th>
+                <th className="px-5 py-3.5 text-right font-bold">İşlem Yapılan Gün</th>
+                <th className="px-5 py-3.5 text-right font-bold">Dönem Ürün Toplamı</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredPeople.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-12 text-center text-sm text-slate-500">
+                  <td colSpan={4} className="px-5 py-12 text-center text-base text-slate-500">
                     Arama kriterine uygun kişi bulunamadı.
                   </td>
                 </tr>
@@ -3420,11 +3644,11 @@ function HistoryView({
                           isExpanded ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
                         }`}
                       >
-                        <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">
+                        <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
                           {person.orderNo}
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-2.5">
                             {isExpanded ? (
                               <ChevronDown
                                 className="h-4 w-4 shrink-0 text-emerald-700"
@@ -3436,13 +3660,13 @@ function HistoryView({
                                 aria-hidden="true"
                               />
                             )}
-                            <span className="font-semibold text-slate-900">{person.name}</span>
+                            <span className="text-[15px] font-bold text-slate-900">{person.name}</span>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs text-slate-600 tabular-nums">
+                        <td className="px-5 py-3.5 text-right font-mono text-sm text-slate-600 tabular-nums">
                           {dailyRows.length} gün
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                        <td className="px-5 py-3.5 text-right font-mono text-base font-bold text-slate-950 tabular-nums whitespace-nowrap">
                           {formatCurrency(totals.productsTotal)}
                         </td>
                       </tr>
@@ -3451,31 +3675,31 @@ function HistoryView({
                         <tr className="bg-slate-50/90">
                           <td colSpan={4} className="px-6 py-4">
                             {dailyRows.length === 0 ? (
-                              <p className="text-xs text-slate-500">
-                                {person.name} için bu dönemde henüz ürün girişi yapılmamıştır.
+                              <p className="text-sm text-slate-500">
+                                {person.name} için bu dönemde henüz ürün veya nakit girişi yapılmamıştır.
                               </p>
                             ) : (
-                              <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                              <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
                                 {dailyRows.map((day) => (
                                   <div
                                     key={day.dateKey}
-                                    className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-xs"
+                                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 text-sm"
                                   >
-                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                                       <span className="font-mono font-bold text-slate-900 tabular-nums">
                                         {day.formattedDate}
                                       </span>
                                       <span className="text-slate-300" aria-hidden="true">
                                         |
                                       </span>
-                                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                                         {day.products.map((prod) => (
                                           <span
                                             key={prod.productId}
                                             className="inline-flex items-center gap-1.5 text-slate-800 whitespace-nowrap"
                                           >
-                                            <span className="font-medium">{prod.productName}:</span>
-                                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                                            <span className="font-semibold">{prod.productName}:</span>
+                                            <span className="font-mono font-bold text-slate-900 tabular-nums">
                                               {prod.qty}
                                             </span>
                                             <span className="font-mono text-slate-500 tabular-nums">
@@ -3488,7 +3712,7 @@ function HistoryView({
 
                                     <div className="ml-auto flex items-center gap-2 border-l border-slate-200 pl-4 whitespace-nowrap">
                                       <span className="text-slate-500">Toplam:</span>
-                                      <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                      <span className="font-mono text-base font-bold text-slate-950 tabular-nums">
                                         {formatCurrency(day.dayTotal)}
                                       </span>
                                     </div>
@@ -3516,6 +3740,7 @@ function HistoryView({
 // ============================================================================
 
 const AUTO_SAVE_INTERVAL_SEC = 3;
+const AUTO_SAVE_IDLE_MS = 10_000;
 
 export default function App() {
   const [appState, setAppState] = useState<AppState | null>(null);
@@ -3523,6 +3748,7 @@ export default function App() {
   const [selectedPersonId, setSelectedPersonId] = useState<string>('');
   const [justSaved, setJustSaved] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [backupSuccessBanner, setBackupSuccessBanner] = useState<string | null>(null);
   const [pendingModal, setPendingModal] = useState<PendingModal>(null);
   const [authEmailsModalOpen, setAuthEmailsModalOpen] = useState<boolean>(false);
 
@@ -3552,6 +3778,12 @@ export default function App() {
   const isDriveSyncingRef = useRef<boolean>(false);
   isDriveSyncingRef.current = isDriveSyncing;
 
+  const lastEditAtRef = useRef<number>(Date.now());
+  const lastSavedSigRef = useRef<string>('');
+  const lastDriveSyncedSigRef = useRef<string>('');
+  const prevSigRef = useRef<string>('');
+  const suppressNextDirtyRef = useRef<boolean>(false);
+
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
   }, []);
@@ -3562,26 +3794,54 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
+  useEffect(() => {
+    if (!backupSuccessBanner) return;
+    const timer = window.setTimeout(() => setBackupSuccessBanner(null), 3600);
+    return () => window.clearTimeout(timer);
+  }, [backupSuccessBanner]);
+
+  const currentBusinessSig = useMemo(
+    () => (appState ? getBusinessDataSignature(appState) : ''),
+    [appState]
+  );
+
+  useEffect(() => {
+    if (!appState || !isSessionUnlocked) return;
+    if (suppressNextDirtyRef.current) {
+      suppressNextDirtyRef.current = false;
+      prevSigRef.current = currentBusinessSig;
+      return;
+    }
+    if (currentBusinessSig !== prevSigRef.current) {
+      prevSigRef.current = currentBusinessSig;
+      lastEditAtRef.current = Date.now();
+    }
+  }, [appState, isSessionUnlocked, currentBusinessSig]);
+
   const syncToDrivePrimary = useCallback(
     async (silent = false) => {
-      if (!stateRef.current) return;
+      const snapshotState = stateRef.current;
+      if (!snapshotState) return;
       if (needsDriveAuthRef.current) {
         setNeedsDriveAuth(true);
         setDriveSyncError(
-          'Google Drive otomatik kaydı yapılamadı: Google hesabına giriş yapılması gerekiyor.'
+          'Veri yedeklemesi yapılamadı: Google hesabına giriş yapılması gerekiyor.'
         );
         return;
       }
       if (isDriveSyncingRef.current) return;
+      const syncedSig = getBusinessDataSignature(snapshotState);
       setIsDriveSyncing(true);
       try {
         const result = await saveToPrimaryDriveFile(
           driveFileIdRef.current,
-          stateRef.current
+          snapshotState
         );
         driveFileIdRef.current = result.id;
+        lastDriveSyncedSigRef.current = syncedSig;
         setLastDriveSavedAt(new Date().toISOString());
         setDriveSyncError(null);
+        setBackupSuccessBanner('Veri yedeklemesi yapıldı.');
         if (!silent) {
           showToast(`Google Drive (${result.name}) başarıyla güncellendi.`);
         }
@@ -3590,18 +3850,19 @@ export default function App() {
         if (message === 'AUTH_REQUIRED') {
           if (stateRef.current) {
             saveAppState(stateRef.current);
+            lastSavedSigRef.current = getBusinessDataSignature(stateRef.current);
           }
           setNeedsDriveAuth(true);
           setDriveAutoSyncEnabled(false);
           setDriveSyncError(
-            'Google Drive oturum süresi doldu. Eşitlemeye devam etmek için "Drive ile Bağlan" butonuna tıklayın.'
+            'Veri yedeklemesi yapılamadı: Google Drive oturum süresi doldu. "Google Girişi Yap ve Eşitle" butonuna tıklayın.'
           );
           if (!silent) {
             showToast('Google Drive oturum süresi doldu. Tekrar bağlanın.');
           }
         } else {
           setDriveSyncError(
-            'Google Drive otomatik kaydı başarısız oldu. Bağlantıyı kontrol edip Eşitle butonuna tıklayın.'
+            'Veri yedeklemesi yapılamadı: Google Drive bağlantısı sağlanamadı. Lütfen Eşitle butonuna tıklayın.'
           );
           if (!silent) {
             showToast('Google Drive kaydı sırasında hata oluştu.');
@@ -3615,39 +3876,64 @@ export default function App() {
   );
 
   const runAutoSaveCycle = useCallback(() => {
-    if (!stateRef.current) return;
-    const { savedAt, saveCount } = saveAppState(stateRef.current);
-    setAppState((current) =>
-      current
-        ? {
-            ...current,
-            lastSavedAt: savedAt,
-            saveCount,
-          }
-        : current
-    );
+    const current = stateRef.current;
+    if (!current) return;
+
+    const currentSig = getBusinessDataSignature(current);
+    const hasLocalChanges = currentSig !== lastSavedSigRef.current;
+    const hasDriveChanges = currentSig !== lastDriveSyncedSigRef.current;
+
+    // Veride değişiklik yoksa kayıt/yedekleme yapma
+    if (!hasLocalChanges && !hasDriveChanges) {
+      return;
+    }
+
+    // Veri girişi devam ederken kayıt yapma; son girişten itibaren 10 saniye bekle
+    const idleElapsed = Date.now() - lastEditAtRef.current;
+    if (idleElapsed < AUTO_SAVE_IDLE_MS) {
+      return;
+    }
+
+    if (hasLocalChanges) {
+      const { savedAt, saveCount } = saveAppState(current);
+      lastSavedSigRef.current = currentSig;
+      setAppState((prev) =>
+        prev
+          ? {
+              ...prev,
+              lastSavedAt: savedAt,
+              saveCount,
+            }
+          : prev
+      );
+    }
 
     if (needsDriveAuthRef.current) {
       setDriveSyncError(
-        'Google Drive 3 sn otomatik kaydı yapılamıyor: Google hesabı girişi gerekiyor.'
+        'Veri yedeklemesi yapılamadı: Google hesabı girişi gerekiyor.'
       );
       return;
     }
 
     if (!driveAutoSyncRef.current) {
       setDriveSyncError(
-        'Google Drive 3 sn otomatik kaydı duraklatılmış. Eşitlemek için Eşitle butonuna tıklayın.'
+        'Veri yedeklemesi yapılamadı: Otomatik Google Drive yedeklemesi duraklatılmış.'
       );
       return;
     }
 
-    void syncToDrivePrimary(true);
+    if (hasDriveChanges) {
+      void syncToDrivePrimary(true);
+    }
   }, [syncToDrivePrimary]);
 
   const performSave = useCallback(
     (showFeedback = false) => {
-      if (!stateRef.current) return;
-      const { savedAt, saveCount } = saveAppState(stateRef.current);
+      const current = stateRef.current;
+      if (!current) return;
+      const sig = getBusinessDataSignature(current);
+      const { savedAt, saveCount } = saveAppState(current);
+      lastSavedSigRef.current = sig;
       setAppState((prev) =>
         prev
           ? {
@@ -3659,6 +3945,12 @@ export default function App() {
       );
       if (driveAutoSyncRef.current && !needsDriveAuthRef.current) {
         void syncToDrivePrimary(true);
+      } else if (!needsDriveAuthRef.current) {
+        void syncToDrivePrimary(true);
+      } else {
+        setDriveSyncError(
+          'Veri yedeklemesi yapılamadı: Yerel kayıt tamamlandı ancak Google Drive bağlı değil.'
+        );
       }
       if (showFeedback) {
         setJustSaved(true);
@@ -3706,9 +3998,9 @@ export default function App() {
   const handleManualSave = () => {
     performSave(true);
     showToast(
-      driveAutoSyncEnabled && !needsDriveAuth
-        ? 'Veriler yerel olarak ve Google Drive’a kaydedildi.'
-        : 'Tüm veriler yerel olarak kaydedildi.'
+      !needsDriveAuth
+        ? 'Veriler yerel olarak kaydedildi ve Google Drive’a yedekleniyor.'
+        : 'Veriler yerel olarak kaydedildi.'
     );
   };
 
@@ -3717,6 +4009,13 @@ export default function App() {
       return;
     }
     const localState = loadAppState();
+    const sig = getBusinessDataSignature(localState);
+    suppressNextDirtyRef.current = true;
+    prevSigRef.current = sig;
+    lastSavedSigRef.current = sig;
+    lastDriveSyncedSigRef.current = '';
+    lastEditAtRef.current = Date.now() - AUTO_SAVE_IDLE_MS;
+
     setDriveUser(verifiedFallbackUser);
     setNeedsDriveAuth(true);
     setDriveAutoSyncEnabled(false);
@@ -3724,7 +4023,7 @@ export default function App() {
     setAppState(localState);
     setSelectedPersonId(localState.people[0]?.id ?? '');
     setDriveSyncError(
-      'Google Drive henüz aktif değil. Eşitlemek için "Drive ile Bağlan" veya "Eşitle" butonunu kullanın.'
+      'Google Drive henüz aktif değil. Yedeklemek için "Drive ile Bağlan" veya "Eşitle" butonunu kullanın.'
     );
     showToast('Yetkili Gmail doğrulandı. Veriler yerel modda açıldı.');
   };
@@ -3799,6 +4098,13 @@ export default function App() {
         statusToast = 'Google Drive etkinleştirildi ve ilk kaydınız Drive’a oluşturuldu.';
       }
 
+      const sig = getBusinessDataSignature(loadedState);
+      suppressNextDirtyRef.current = true;
+      prevSigRef.current = sig;
+      lastSavedSigRef.current = sig;
+      lastDriveSyncedSigRef.current = sig;
+      lastEditAtRef.current = Date.now();
+
       setDriveUser(result.user);
       setVerifiedFallbackUser(result.user);
       setIsSessionUnlocked(true);
@@ -3855,6 +4161,9 @@ export default function App() {
     }
     await logout();
     driveFileIdRef.current = null;
+    lastSavedSigRef.current = '';
+    lastDriveSyncedSigRef.current = '';
+    prevSigRef.current = '';
     setDriveUser(null);
     setVerifiedFallbackUser(null);
     setIsSessionUnlocked(false);
@@ -3862,6 +4171,7 @@ export default function App() {
     setAppState(null);
     setDriveAutoSyncEnabled(false);
     setDriveSyncError(null);
+    setBackupSuccessBanner(null);
     setLoginErrorMessage(null);
   };
 
@@ -3869,9 +4179,9 @@ export default function App() {
     if (driveAutoSyncEnabled) {
       setDriveAutoSyncEnabled(false);
       setDriveSyncError(
-        'Google Drive 3 sn otomatik kaydı durduruldu. Yeniden başlatmak için Eşitle butonuna tıklayın.'
+        'Veri yedeklemesi durduruldu. Yeniden başlatmak için Eşitle butonuna tıklayın.'
       );
-      showToast('3 saniyelik Google Drive otomatik kaydı durduruldu.');
+      showToast('Otomatik Google Drive yedeklemesi durduruldu.');
     } else {
       setPendingModal({ type: 'drive-enable-autosync' });
     }
@@ -3893,6 +4203,7 @@ export default function App() {
     setPendingModal(null);
     if (!stateRef.current || needsDriveAuthRef.current) {
       setNeedsDriveAuth(true);
+      setDriveSyncError('Veri yedeklemesi yapılamadı: Google hesabına giriş yapılması gerekiyor.');
       return;
     }
     setIsDriveSyncing(true);
@@ -3906,6 +4217,8 @@ export default function App() {
       const fileName = `esnaf-defteri-kayit-${stamp}.json`;
       const created = await createDriveJsonFile(fileName, stateRef.current);
       setLastDriveSavedAt(new Date().toISOString());
+      setDriveSyncError(null);
+      setBackupSuccessBanner('Veri yedeklemesi yapıldı.');
       showToast(`Google Drive’da yeni kayıt oluşturuldu: ${created.name}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
@@ -3915,6 +4228,7 @@ export default function App() {
         setDriveAutoSyncEnabled(false);
         setLoginErrorMessage('Google Drive oturumu sona erdi. Lütfen tekrar giriş yapın.');
       } else {
+        setDriveSyncError('Veri yedeklemesi yapılamadı: Google Drive’da yeni kayıt oluşturulamadı.');
         showToast('Google Drive’da yeni kayıt oluşturulamadı.');
       }
     } finally {
@@ -3969,11 +4283,19 @@ export default function App() {
       }
       const { state: migrated } = normalizeAndMigrateState(loaded);
       const { savedAt, saveCount } = saveAppState(migrated);
-      setAppState({
+      const nextLoadedState: AppState = {
         ...migrated,
         lastSavedAt: savedAt,
         saveCount,
-      });
+      };
+      const sig = getBusinessDataSignature(nextLoadedState);
+      suppressNextDirtyRef.current = true;
+      prevSigRef.current = sig;
+      lastSavedSigRef.current = sig;
+      lastDriveSyncedSigRef.current = sig;
+      lastEditAtRef.current = Date.now();
+
+      setAppState(nextLoadedState);
       setSelectedPersonId(migrated.people[0]?.id ?? '');
       setDriveLoadOpen(false);
       showToast(`${file.name} dosyası Google Drive’dan yüklendi.`);
@@ -4372,6 +4694,95 @@ export default function App() {
     );
   };
 
+  const handleAddCashCharge = (personId: string, amount: number) => {
+    if (!appState || !Number.isFinite(amount) || amount <= 0) return;
+    const roundedAmount = Math.round(amount * 100) / 100;
+    const person = appState.people.find((p) => p.id === personId);
+    let updated = false;
+
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        periods: prev.periods.map((period) => {
+          if (period.id !== prev.activePeriodId || period.status === 'closed') {
+            return period;
+          }
+          const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+          if (existing.isClosed) return period;
+          updated = true;
+
+          const newLog: LedgerLogEntry = {
+            id: `log-cash-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: new Date().toISOString(),
+            personId,
+            productId: CASH_PRODUCT_ID,
+            productName: 'NAKİT',
+            deltaQty: 1,
+            unitPrice: roundedAmount,
+            totalAmount: roundedAmount,
+          };
+
+          return {
+            ...period,
+            accounts: {
+              ...period.accounts,
+              [personId]: {
+                ...existing,
+                quantities: {
+                  ...existing.quantities,
+                  [CASH_PRODUCT_ID]: (existing.quantities[CASH_PRODUCT_ID] ?? 0) + 1,
+                },
+                productsTotalAmount: existing.productsTotalAmount + roundedAmount,
+                logs: [newLog, ...existing.logs],
+              },
+            },
+          };
+        }),
+      };
+    });
+
+    if (person && updated) {
+      showToast(`${person.name} hesabına ${formatCurrency(roundedAmount)} nakit eklendi.`);
+    }
+  };
+
+  const handleAddCashPayment = (personId: string, amount: number) => {
+    if (!appState || !Number.isFinite(amount) || amount <= 0) return;
+    const roundedAmount = Math.round(amount * 100) / 100;
+    const person = appState.people.find((p) => p.id === personId);
+    let updated = false;
+
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        periods: prev.periods.map((period) => {
+          if (period.id !== prev.activePeriodId || period.status === 'closed') {
+            return period;
+          }
+          const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+          if (existing.isClosed) return period;
+          updated = true;
+          return {
+            ...period,
+            accounts: {
+              ...period.accounts,
+              [personId]: {
+                ...existing,
+                paidAmount: existing.paidAmount + roundedAmount,
+              },
+            },
+          };
+        }),
+      };
+    });
+
+    if (person && updated) {
+      showToast(`${person.name} için ${formatCurrency(roundedAmount)} nakit ödeme işlendi.`);
+    }
+  };
+
   const handleClearTodayPerson = (personId: string) => {
     if (!appState) return;
     const todayKey = getLocalDateKey(new Date());
@@ -4512,9 +4923,12 @@ export default function App() {
             snapshotIds.add(log.productId);
             snapshotProducts.push({
               id: log.productId,
-              name: `${log.productName} (Silinen)`,
+              name:
+                log.productId === CASH_PRODUCT_ID
+                  ? 'NAKİT'
+                  : `${log.productName} (Silinen)`,
               price: log.unitPrice,
-              unit: 'Adet',
+              unit: log.productId === CASH_PRODUCT_ID ? 'TL' : 'Adet',
             });
           }
         }
@@ -4572,6 +4986,7 @@ export default function App() {
         activePeriodId: targetActivePeriodId,
       };
       saveAppState(nextState);
+      lastSavedSigRef.current = getBusinessDataSignature(nextState);
       return nextState;
     });
 
@@ -4614,6 +5029,7 @@ export default function App() {
         activePeriodId: periodId,
       };
       saveAppState(nextState);
+      lastSavedSigRef.current = getBusinessDataSignature(nextState);
       return nextState;
     });
 
@@ -4658,11 +5074,17 @@ export default function App() {
       }
       const { state: migrated } = normalizeAndMigrateState(parsed);
       const { savedAt, saveCount } = saveAppState(migrated);
-      setAppState({
+      const importedState: AppState = {
         ...migrated,
         lastSavedAt: savedAt,
         saveCount,
-      });
+      };
+      const sig = getBusinessDataSignature(importedState);
+      suppressNextDirtyRef.current = true;
+      prevSigRef.current = sig;
+      lastSavedSigRef.current = sig;
+      lastEditAtRef.current = Date.now();
+      setAppState(importedState);
       setSelectedPersonId(migrated.people[0]?.id ?? '');
       showToast('Yedek dosyası başarıyla yüklendi.');
     } catch {
@@ -4707,22 +5129,51 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-slate-100 text-slate-900">
       <div className="sticky top-0 z-40">
+        <AnimatePresence>
+          {backupSuccessBanner && (
+            <motion.div
+              key="backup-success-banner"
+              initial={{ opacity: 0, y: -56 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -56 }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              role="status"
+              className="border-b border-emerald-500 bg-emerald-600 text-white shadow-md"
+            >
+              <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-6 py-3">
+                <div className="flex items-center gap-2.5 text-sm font-bold">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-white" aria-hidden="true" />
+                  <span>{backupSuccessBanner}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBackupSuccessBanner(null)}
+                  aria-label="Bildirimi kapat"
+                  className="rounded-md p-1 text-emerald-100 hover:bg-emerald-700 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <AnimatePresence>
           {driveSyncError && (
             <motion.div
               key="drive-sync-warning"
-              initial={{ opacity: 0, y: -48 }}
+              initial={{ opacity: 0, y: -56 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -48 }}
+              exit={{ opacity: 0, y: -56 }}
               transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
               role="alert"
-              className="animate-alert-flash border-b border-red-400 text-white"
+              className="animate-alert-flash border-b border-red-400 text-white shadow-md"
             >
-              <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-6 py-2.5">
-                <div className="flex items-center gap-2.5 text-xs font-semibold sm:text-sm">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-white" aria-hidden="true" />
+              <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-6 py-3">
+                <div className="flex items-center gap-2.5 text-sm font-bold">
+                  <AlertCircle className="h-5 w-5 shrink-0 text-white" aria-hidden="true" />
                   <span>{driveSyncError}</span>
                 </div>
 
@@ -4731,10 +5182,10 @@ export default function App() {
                     type="button"
                     onClick={handleSyncFromAlert}
                     disabled={isLoggingIn || isDriveSyncing}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-red-700 shadow-xs whitespace-nowrap transition-colors hover:bg-red-50 disabled:opacity-70"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-1.5 text-sm font-bold text-red-700 shadow-xs whitespace-nowrap transition-colors hover:bg-red-50 disabled:opacity-70"
                   >
                     <RefreshCw
-                      className={`h-3.5 w-3.5 ${isLoggingIn || isDriveSyncing ? 'animate-spin' : ''}`}
+                      className={`h-4 w-4 ${isLoggingIn || isDriveSyncing ? 'animate-spin' : ''}`}
                       aria-hidden="true"
                     />
                     <span>
@@ -4807,18 +5258,18 @@ export default function App() {
 
       {toastMessage && (
         <div className="mx-auto mt-4 max-w-[1440px] px-6">
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-medium text-emerald-900 shadow-xs">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
               <span>{toastMessage}</span>
             </div>
             <button
               type="button"
               onClick={() => setToastMessage(null)}
               aria-label="Bildirimi kapat"
-              className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100"
+              className="rounded p-1 text-emerald-700 hover:bg-emerald-100"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -4833,6 +5284,8 @@ export default function App() {
             selectedPersonId={selectedPersonId}
             onSelectPerson={setSelectedPersonId}
             onSetTodayProductQty={handleSetTodayProductQty}
+            onAddCashCharge={handleAddCashCharge}
+            onAddCashPayment={handleAddCashPayment}
             onClearTodayPerson={handleClearTodayPerson}
             onRequestReopenPeriod={() =>
               setPendingModal({
@@ -4974,14 +5427,14 @@ export default function App() {
 
       <ConfirmModal
         isOpen={pendingModal?.type === 'drive-enable-autosync'}
-        title="Google Drive 3 Saniyelik Otomatik Kayıt Onayı"
-        description={`Her 3 saniyede bir verilerinizin Google Drive hesabınızdaki "${PRIMARY_DRIVE_FILE_NAME}" dosyasına otomatik olarak kaydedilmesini ve güncellenmesini onaylıyor musunuz?`}
+        title="Google Drive Otomatik Yedekleme Onayı"
+        description={`Her 3 saniyede bir veri değişikliği kontrol edilecek; veri girişi tamamlandıktan 10 saniye sonra verileriniz Google Drive hesabınızdaki "${PRIMARY_DRIVE_FILE_NAME}" dosyasına otomatik olarak yedeklenecektir. Onaylıyor musunuz?`}
         details={[
           { label: 'Hedef Dosya', value: PRIMARY_DRIVE_FILE_NAME },
-          { label: 'Kayıt Sıklığı', value: '3 saniyede bir' },
+          { label: 'Kontrol / Bekleme', value: '3 sn kontrol · 10 sn işlem sonrası kayıt' },
           { label: 'Hesap', value: driveUser?.email ?? 'Google Drive' },
         ]}
-        confirmLabel="Onayla ve Otomatik Kaydı Başlat"
+        confirmLabel="Onayla ve Otomatik Yedeklemeyi Başlat"
         tone="primary"
         onConfirm={() => void handleConfirmEnableDriveAutoSync()}
         onCancel={() => setPendingModal(null)}

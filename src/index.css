@@ -6,10 +6,16 @@
 }
 
 @layer base {
+  html {
+    font-size: 16px;
+  }
+
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
+    background-color: #f1f5f9;
     color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   input[type="number"]::-webkit-inner-spin-button,
