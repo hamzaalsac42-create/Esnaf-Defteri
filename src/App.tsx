@@ -57,7 +57,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import ExcelJS from 'exceljs';
+import type * as ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 
 // ============================================================================
@@ -1287,6 +1287,175 @@ async function fetchLogoAsBase64(): Promise<string | null> {
   }
 }
 
+function normalizeProductSortText(name: string): string {
+  return name
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/ı/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ş/g, 's')
+    .replace(/ü/g, 'u')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function getProductSortRank(productName: string): number {
+  const norm = normalizeProductSortText(productName);
+  const padded = ` ${norm} `;
+
+  if (/\bfis\b/.test(norm) || norm.includes('bilet') || norm.includes('kupon')) {
+    return 0;
+  }
+
+  const drinkKeywords = [
+    'soda',
+    'maden suyu',
+    'kola',
+    'cola',
+    'fanta',
+    'sprite',
+    'gazoz',
+    'fruko',
+    'yedigun',
+    'pepsi',
+    'ayran',
+    'salgam',
+    'kefir',
+    'cay',
+    'kahve',
+    'nescafe',
+    'neskafe',
+    'espresso',
+    'latte',
+    'americano',
+    'cappuccino',
+    'mocha',
+    'oralet',
+    'salep',
+    'sahlep',
+    'limonata',
+    'meyve suyu',
+    'visne',
+    'seftali',
+    'portakal suyu',
+    'icecek',
+    'mesrubat',
+    'ice tea',
+    'fuse tea',
+    'lipton',
+    'soguk cay',
+    'boza',
+    'enerji',
+    'redbull',
+    'red bull',
+    'smoothie',
+    'milkshake',
+    'ihlamur',
+    'kusburnu',
+    'adacayi',
+    'nane limon',
+    'sicak cikolata',
+  ];
+
+  if (
+    padded.includes(' su ') ||
+    padded.includes(' sut ') ||
+    drinkKeywords.some((kw) => norm.includes(kw))
+  ) {
+    return 1;
+  }
+
+  const foodKeywords = [
+    'kavurma',
+    'sucuk',
+    'tost',
+    'doner',
+    'kofte',
+    'burger',
+    'hamburger',
+    'sandvic',
+    'ekmek',
+    'simit',
+    'pogaca',
+    'borek',
+    'acma',
+    'kruvasan',
+    'gozleme',
+    'pide',
+    'lahmacun',
+    'pizza',
+    'manti',
+    'corba',
+    'pilav',
+    'makarna',
+    'salata',
+    'yemek',
+    'tabldot',
+    'kahvalti',
+    'yumurta',
+    'omlet',
+    'menemen',
+    'patates',
+    'tavuk',
+    'balik',
+    'sosis',
+    'salam',
+    'kasar',
+    'peynir',
+    'zeytin',
+    'kumpir',
+    'wrap',
+    'tantuni',
+    'kokorec',
+    'durum',
+    'kumru',
+    'bazlama',
+    'kek',
+    'biskuvi',
+    'cikolata',
+    'gofret',
+    'kraker',
+    'kurabiye',
+    'pasta',
+    'tatli',
+    'baklava',
+    'sutlac',
+    'puding',
+    'dondurma',
+    'cips',
+    'cerez',
+    'kuruyemis',
+    'fistik',
+    'findik',
+    'ceviz',
+    'badem',
+    'waffle',
+    'krep',
+    'yiyecek',
+    'atistirmalik',
+  ];
+
+  if (padded.includes(' et ') || foodKeywords.some((kw) => norm.includes(kw))) {
+    return 2;
+  }
+
+  const photocopyKeywords = ['fotokopi', 'cikti', 'tarama', 'baski'];
+  if (photocopyKeywords.some((kw) => norm.includes(kw))) {
+    return 4;
+  }
+
+  return 3;
+}
+
+function sortProductsForDailyEntry(products: Product[]): Product[] {
+  return [...products].sort((a, b) => {
+    const rankDiff = getProductSortRank(a.name) - getProductSortRank(b.name);
+    if (rankDiff !== 0) return rankDiff;
+    return 0;
+  });
+}
+
 async function exportDailyListToExcel(period: Period, people: Person[]): Promise<void> {
   const now = new Date();
   const printDateStr = new Intl.DateTimeFormat('tr-TR', {
@@ -1296,11 +1465,29 @@ async function exportDailyListToExcel(period: Period, people: Person[]): Promise
   }).format(now);
   const dateStamp = getLocalDateKey(now);
 
-  const ExcelModule = ExcelJS as unknown as {
-    Workbook?: typeof ExcelJS.Workbook;
-    default?: { Workbook?: typeof ExcelJS.Workbook };
+  const monthName =
+    period.month >= 1 && period.month <= 12
+      ? TURKISH_MONTHS[period.month - 1]
+      : period.label.replace(/^\d+\s+/, '').replace(/\s+\d{4}$/, '');
+  const periodMonthYear = `${monthName} ${period.year}`.toLocaleUpperCase('tr-TR');
+
+  const sortedPeople = [...people].sort((a, b) => a.orderNo - b.orderNo);
+  const maxNameLength = sortedPeople.reduce(
+    (max, person) => Math.max(max, person.name.trim().length),
+    'AD SOYAD'.length
+  );
+  const nameColWidth = Math.max(14, Math.ceil(maxNameLength * 1.12) + 2);
+  const notesColWidth = Math.max(40, 94 - 5.5 - nameColWidth);
+
+  const ExcelImport = await import('exceljs');
+  const ExcelModule = ExcelImport as unknown as {
+    Workbook?: new () => import('exceljs').Workbook;
+    default?: { Workbook?: new () => import('exceljs').Workbook };
   };
-  const WorkbookCtor = ExcelModule.Workbook ?? ExcelModule.default?.Workbook ?? ExcelJS.Workbook;
+  const WorkbookCtor = ExcelModule.Workbook ?? ExcelModule.default?.Workbook;
+  if (!WorkbookCtor) {
+    throw new Error('Excel oluşturucu yüklenemedi.');
+  }
   const workbook = new WorkbookCtor();
   workbook.creator = 'Esnaf Defteri';
   workbook.created = now;
@@ -1328,8 +1515,8 @@ async function exportDailyListToExcel(period: Period, people: Person[]): Promise
 
   sheet.columns = [
     { key: 'orderNo', width: 5.5 },
-    { key: 'name', width: 26 },
-    { key: 'notes', width: 62 },
+    { key: 'name', width: nameColWidth },
+    { key: 'notes', width: notesColWidth },
   ];
 
   const thinBorder: Partial<ExcelJS.Borders> = {
@@ -1381,7 +1568,7 @@ async function exportDailyListToExcel(period: Period, people: Person[]): Promise
   };
 
   const subTitleCell = sheet.getCell('B2');
-  subTitleCell.value = `Dönem: ${period.label}   |   Tarih: ${printDateStr}`;
+  subTitleCell.value = `DÖNEM: ${periodMonthYear}   |   TARİH: ${printDateStr}`;
   subTitleCell.font = {
     name: 'Calibri',
     size: 10.5,
@@ -1413,7 +1600,7 @@ async function exportDailyListToExcel(period: Period, people: Person[]): Promise
 
   const headerRow = sheet.getRow(3);
   headerRow.height = 19;
-  const headers = ['#', 'Ad Soyad', 'Alınan Ürünler / Elle Not'];
+  const headers = ['#', 'AD SOYAD', 'ALINAN ÜRÜNLER / ELLE NOT'];
   headers.forEach((text, index) => {
     const cell = headerRow.getCell(index + 1);
     cell.value = text;
@@ -1441,7 +1628,6 @@ async function exportDailyListToExcel(period: Period, people: Person[]): Promise
     };
   });
 
-  const sortedPeople = [...people].sort((a, b) => a.orderNo - b.orderNo);
   const extraBlankRows = 4;
   const totalDataRows = sortedPeople.length + extraBlankRows;
   const targetRowHeight = Math.max(
@@ -2760,6 +2946,7 @@ function TopBar({
   onSelectTab,
   onManualSave,
   onExportDailyList,
+  onGoogleLogout,
   isExportingDailyList,
   justSaved,
   currentTheme,
@@ -2769,6 +2956,7 @@ function TopBar({
   onSelectTab: (tab: ActiveTab) => void;
   onManualSave: () => void;
   onExportDailyList: () => void;
+  onGoogleLogout: () => void;
   isExportingDailyList: boolean;
   justSaved: boolean;
   currentTheme: AppTheme;
@@ -2802,8 +2990,8 @@ function TopBar({
       className="theme-header-surface border-b text-white shadow-sm"
       style={{ borderBottomColor: currentTheme.headerBorder }}
     >
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:gap-4">
-        <div ref={pickerRef} className="relative flex items-center gap-3.5 shrink-0">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-5 lg:gap-3">
+        <div ref={pickerRef} className="relative flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setThemeMenuOpen((prev) => !prev)}
@@ -2987,7 +3175,7 @@ function TopBar({
           })}
         </nav>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onManualSave}
@@ -2998,11 +3186,11 @@ function TopBar({
                   }
                 : undefined
             }
-            className={`inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
               justSaved ? 'bg-emerald-600' : ''
             }`}
           >
-            <Save className="h-4 w-4" aria-hidden="true" />
+            <Save className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{justSaved ? 'Yedeklendi' : 'Şimdi Kaydet'}</span>
           </button>
 
@@ -3011,10 +3199,20 @@ function TopBar({
             onClick={onExportDailyList}
             disabled={isExportingDailyList}
             title="A4 tek sayfaya sığan, sağ tarafı elle yazmaya uygun günlük kişi listesi (Excel) indir"
-            className="inline-flex items-center gap-2 rounded-xl border border-emerald-300/40 bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:bg-emerald-500 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300/40 bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:bg-emerald-500 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{isExportingDailyList ? 'Hazırlanıyor...' : 'Günlük Liste'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onGoogleLogout}
+            title="Google hesabından çıkış yap ve ekranı kilitle"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Çıkış</span>
           </button>
         </div>
       </div>
@@ -3029,24 +3227,8 @@ function WorkspaceToolbar({
   onRequestClosePeriod,
   onRequestReopenPeriod,
   onRequestReopenOrStartPeriod,
-  onExportExcel,
-  onDownloadBackup,
-  onImportBackup,
   lastSavedAt,
-  needsDriveAuth,
-  isLoggingIn,
-  driveUserEmail,
-  driveAutoSyncEnabled,
-  isDriveSyncing,
   lastDriveSavedAt,
-  onGoogleSignIn,
-  onGoogleLogout,
-  onToggleDriveAutoSync,
-  onRequestDriveManualSave,
-  onRequestDriveNewSnapshot,
-  onOpenDriveLoadModal,
-  authorizedEmailsCount,
-  onOpenAuthorizedEmails,
 }: {
   periods: Period[];
   activePeriod: Period;
@@ -3054,26 +3236,9 @@ function WorkspaceToolbar({
   onRequestClosePeriod: () => void;
   onRequestReopenPeriod: () => void;
   onRequestReopenOrStartPeriod: () => void;
-  onExportExcel: () => void;
-  onDownloadBackup: () => void;
-  onImportBackup: (file: File) => void;
   lastSavedAt: string;
-  needsDriveAuth: boolean;
-  isLoggingIn: boolean;
-  driveUserEmail: string | null;
-  driveAutoSyncEnabled: boolean;
-  isDriveSyncing: boolean;
   lastDriveSavedAt: string | null;
-  onGoogleSignIn: () => void;
-  onGoogleLogout: () => void;
-  onToggleDriveAutoSync: () => void;
-  onRequestDriveManualSave: () => void;
-  onRequestDriveNewSnapshot: () => void;
-  onOpenDriveLoadModal: () => void;
-  authorizedEmailsCount: number;
-  onOpenAuthorizedEmails: () => void;
 }) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const isClosed = activePeriod.status === 'closed';
   const sortedPeriodsDesc = useMemo(
     () => sortPeriodsChronologically(periods, true),
@@ -3097,20 +3262,12 @@ function WorkspaceToolbar({
     return 'Salt okunur kapalı dönem';
   }, [isClosed, openPeriod, activePeriod]);
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      onImportBackup(file);
-      e.target.value = '';
-    }
-  };
-
   const displayBackupTime = lastDriveSavedAt ?? lastSavedAt;
 
   return (
     <section className="theme-card border-b shadow-2xs">
       <div className="mx-auto max-w-[1440px]">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-3">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2.5">
               <label
@@ -3135,13 +3292,18 @@ function WorkspaceToolbar({
               </select>
             </div>
 
-            <span
-              className={`text-sm font-semibold ${
-                isClosed ? 'text-amber-700' : 'text-emerald-700'
-              }`}
-            >
-              {closedRelativeLabel}
-            </span>
+            <div className="flex flex-col leading-tight">
+              <span
+                className={`text-sm font-semibold ${
+                  isClosed ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              >
+                {closedRelativeLabel}
+              </span>
+              <span className="mt-0.5 font-mono text-xs font-medium text-slate-500 tabular-nums">
+                Son yedekleme: {formatDateTime(displayBackupTime)}
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -3180,87 +3342,99 @@ function WorkspaceToolbar({
                 )}
               </>
             )}
-
-            <button
-              type="button"
-              onClick={onExportExcel}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-emerald-700" aria-hidden="true" />
-              <span>Excel İndir (.xlsx)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onDownloadBackup}
-              title="Tüm verileri JSON yedek dosyası olarak indir"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Yedek İndir</span>
-            </button>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Daha önce indirilen JSON yedeğini geri yükle"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
-            >
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              <span>Yedek Yükle</span>
-            </button>
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
 
-        <div className="theme-band flex flex-wrap items-center justify-between gap-3 border-t px-6 py-3 text-sm">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-              {needsDriveAuth ? (
-                <CloudOff className="h-4 w-4 text-slate-400" aria-hidden="true" />
-              ) : (
-                <Cloud className="h-4 w-4 text-emerald-700" aria-hidden="true" />
-              )}
-              <span>Google Drive Kaydı</span>
-            </span>
+function BottomBackupAndDriveBar({
+  onExportExcel,
+  onDownloadBackup,
+  onImportBackup,
+  needsDriveAuth,
+  isLoggingIn,
+  driveUserEmail,
+  driveAutoSyncEnabled,
+  isDriveSyncing,
+  onGoogleSignIn,
+  onToggleDriveAutoSync,
+  onRequestDriveManualSave,
+  onRequestDriveNewSnapshot,
+  onOpenDriveLoadModal,
+  authorizedEmailsCount,
+  onOpenAuthorizedEmails,
+}: {
+  onExportExcel: () => void;
+  onDownloadBackup: () => void;
+  onImportBackup: (file: File) => void;
+  needsDriveAuth: boolean;
+  isLoggingIn: boolean;
+  driveUserEmail: string | null;
+  driveAutoSyncEnabled: boolean;
+  isDriveSyncing: boolean;
+  onGoogleSignIn: () => void;
+  onToggleDriveAutoSync: () => void;
+  onRequestDriveManualSave: () => void;
+  onRequestDriveNewSnapshot: () => void;
+  onOpenDriveLoadModal: () => void;
+  authorizedEmailsCount: number;
+  onOpenAuthorizedEmails: () => void;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-            {needsDriveAuth ? (
-              <span className="text-slate-600">
-                Değişiklikten 10 sn sonra otomatik Drive yedeği için Google hesabınızla bağlanın
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onImportBackup(file);
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <section className="mx-auto max-w-[1440px] px-6 pb-2">
+      <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+        <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+        <div className="theme-band flex flex-col gap-3.5 px-5 py-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                {needsDriveAuth ? (
+                  <CloudOff className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                ) : (
+                  <Cloud className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                )}
+                <span>Google Drive Kaydı</span>
               </span>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-slate-600">
-                <span className="font-medium">{driveUserEmail ?? 'Bağlı hesap'}</span>
-                <span aria-hidden="true">·</span>
-                <span
-                  className={
-                    driveAutoSyncEnabled
-                      ? 'font-semibold text-emerald-700'
-                      : 'font-medium text-slate-500'
-                  }
-                >
-                  {isDriveSyncing
-                    ? 'Drive’a yedekleniyor...'
-                    : driveAutoSyncEnabled
-                      ? 'Otomatik Drive yedeği aktif'
-                      : 'Otomatik Drive yedeği duraklatıldı'}
-                </span>
-              </div>
-            )}
 
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <span className="font-mono text-sm font-medium text-slate-700 tabular-nums">
-              Son yedekleme: {formatDateTime(displayBackupTime)}
-            </span>
+              {needsDriveAuth ? (
+                <span className="text-slate-600">
+                  Değişiklikten 10 sn sonra otomatik Drive yedeği için Google hesabınızla bağlanın
+                </span>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 text-slate-600">
+                  <span className="font-medium">{driveUserEmail ?? 'Bağlı hesap'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      driveAutoSyncEnabled
+                        ? 'font-semibold text-emerald-700'
+                        : 'font-medium text-slate-500'
+                    }
+                  >
+                    {isDriveSyncing
+                      ? 'Drive’a yedekleniyor...'
+                      : driveAutoSyncEnabled
+                        ? 'Otomatik Drive yedeği aktif'
+                        : 'Otomatik Drive yedeği duraklatıldı'}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3">
             {needsDriveAuth ? (
               <>
                 <GoogleSignInButton
@@ -3275,15 +3449,6 @@ function WorkspaceToolbar({
                 >
                   <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                   <span>Yetkili Gmail ({authorizedEmailsCount})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onGoogleLogout}
-                  title="Google hesabından çıkış yap ve ekranı kilitle"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                  <span>Çıkış</span>
                 </button>
               </>
             ) : (
@@ -3340,18 +3505,44 @@ function WorkspaceToolbar({
                   <ShieldCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                   <span>Yetkili Gmail ({authorizedEmailsCount})</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={onGoogleLogout}
-                  title="Google hesabından çıkış yap ve ekranı kilitle"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 whitespace-nowrap transition-colors hover:bg-slate-100 hover:text-slate-900"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                  <span>Çıkış</span>
-                </button>
               </>
             )}
+
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+              <span>Excel İndir (.xlsx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onDownloadBackup}
+              title="Tüm verileri JSON yedek dosyası olarak indir"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Yedek İndir</span>
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Daha önce indirilen JSON yedeğini geri yükle"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50"
+            >
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              <span>Yedek Yükle</span>
+            </button>
           </div>
         </div>
       </div>
@@ -3408,6 +3599,8 @@ function ProductEntryCard({
     }
   };
 
+  const uppercaseProductName = product.name.toLocaleUpperCase('tr-TR');
+
   return (
     <div
       style={
@@ -3421,18 +3614,21 @@ function ProductEntryCard({
       className="theme-card flex h-full flex-col justify-between overflow-hidden rounded-lg border p-2.5 transition-all"
     >
       <div>
-        <div className="flex items-center gap-2">
-          <ProductIconBadge productName={product.name} size="sm" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-bold leading-tight text-slate-900" title={product.name}>
-              {product.name}
-            </div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <ProductIconBadge productName={product.name} size="sm" />
             <div
-              style={{ color: 'var(--theme-accent-text, #065f46)' }}
-              className="font-mono text-xs font-bold tabular-nums"
+              className="min-w-0 flex-1 line-clamp-2 break-words text-[13px] sm:text-sm font-extrabold leading-tight tracking-tight text-slate-900"
+              title={uppercaseProductName}
             >
-              {formatCurrency(product.price)}
+              {uppercaseProductName}
             </div>
+          </div>
+          <div
+            style={{ color: 'var(--theme-accent-text, #065f46)' }}
+            className="shrink-0 pt-0.5 text-right font-mono text-xs sm:text-[13px] font-extrabold tabular-nums whitespace-nowrap"
+          >
+            {formatCurrency(product.price)}
           </div>
         </div>
 
@@ -3619,6 +3815,10 @@ function LedgerWorkspace({
   const isPeriodClosed = period.status === 'closed';
   const displayProducts =
     isPeriodClosed && period.productsSnapshot.length > 0 ? period.productsSnapshot : products;
+  const sortedDisplayProducts = useMemo(
+    () => sortProductsForDailyEntry(displayProducts),
+    [displayProducts]
+  );
 
   const summary = useMemo(() => {
     let totalTodayAmount = 0;
@@ -3821,8 +4021,8 @@ function LedgerWorkspace({
                               </div>
                             )}
 
-                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
-                              {displayProducts.map((product) => {
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                              {sortedDisplayProducts.map((product) => {
                                 const totalQty = account?.quantities[product.id] ?? 0;
                                 const todayQty = todayStats.todayQuantities[product.id] ?? 0;
 
@@ -6814,6 +7014,7 @@ export default function App() {
           onSelectTab={handleSelectNavTab}
           onManualSave={handleManualSave}
           onExportDailyList={() => void handleExportDailyList()}
+          onGoogleLogout={handleGoogleLogout}
           isExportingDailyList={isExportingDailyList}
           justSaved={justSaved}
           currentTheme={currentTheme}
@@ -6834,26 +7035,8 @@ export default function App() {
           })
         }
         onRequestReopenOrStartPeriod={handleStartNewPeriodIfNoneOpen}
-        onExportExcel={() =>
-          exportPeriodToExcel(activePeriod, appState.people, appState.products)
-        }
-        onDownloadBackup={() => downloadJsonBackup(appState)}
-        onImportBackup={handleImportBackup}
         lastSavedAt={appState.lastSavedAt}
-        needsDriveAuth={needsDriveAuth}
-        isLoggingIn={isLoggingIn}
-        driveUserEmail={driveUser?.email ?? null}
-        driveAutoSyncEnabled={driveAutoSyncEnabled}
-        isDriveSyncing={isDriveSyncing}
         lastDriveSavedAt={lastDriveSavedAt}
-        onGoogleSignIn={handleGoogleSignIn}
-        onGoogleLogout={handleGoogleLogout}
-        onToggleDriveAutoSync={handleToggleDriveAutoSync}
-        onRequestDriveManualSave={() => setPendingModal({ type: 'drive-manual-save' })}
-        onRequestDriveNewSnapshot={() => setPendingModal({ type: 'drive-new-snapshot' })}
-        onOpenDriveLoadModal={handleOpenDriveLoadModal}
-        authorizedEmailsCount={getAuthorizedEmails(appState).length}
-        onOpenAuthorizedEmails={() => setAuthEmailsModalOpen(true)}
       />
 
       <main className="flex-1">
@@ -6940,6 +7123,26 @@ export default function App() {
             currentTheme={currentTheme}
           />
         )}
+
+        <BottomBackupAndDriveBar
+          onExportExcel={() =>
+            exportPeriodToExcel(activePeriod, appState.people, appState.products)
+          }
+          onDownloadBackup={() => downloadJsonBackup(appState)}
+          onImportBackup={handleImportBackup}
+          needsDriveAuth={needsDriveAuth}
+          isLoggingIn={isLoggingIn}
+          driveUserEmail={driveUser?.email ?? null}
+          driveAutoSyncEnabled={driveAutoSyncEnabled}
+          isDriveSyncing={isDriveSyncing}
+          onGoogleSignIn={handleGoogleSignIn}
+          onToggleDriveAutoSync={handleToggleDriveAutoSync}
+          onRequestDriveManualSave={() => setPendingModal({ type: 'drive-manual-save' })}
+          onRequestDriveNewSnapshot={() => setPendingModal({ type: 'drive-new-snapshot' })}
+          onOpenDriveLoadModal={handleOpenDriveLoadModal}
+          authorizedEmailsCount={getAuthorizedEmails(appState).length}
+          onOpenAuthorizedEmails={() => setAuthEmailsModalOpen(true)}
+        />
       </main>
 
       <footer className="theme-footer-surface mt-10 border-t-2 text-white">
