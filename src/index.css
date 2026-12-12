@@ -33,6 +33,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.theme-canvas-surface {
+  background-color: var(--theme-bg, #f4f6fa);
+  background-image: var(--theme-pattern, none);
+  background-size: var(--theme-pattern-size, 24px 24px);
+}
+
+.theme-header-surface {
+  background-color: var(--theme-header-bg, #0b1528);
+  background-image: var(--theme-header-pattern, none);
+  background-size: var(--theme-pattern-size, 24px 24px);
+}
+
 @keyframes alertFlash {
   0%,
   100% {

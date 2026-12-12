@@ -25,6 +25,7 @@ import {
   Milk,
   Minus,
   Package,
+  Palette,
   Plus,
   Printer,
   RefreshCw,
@@ -41,6 +42,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  CSSProperties,
   ChangeEvent,
   FormEvent,
   Fragment,
@@ -430,7 +432,350 @@ function getAccountTodayStats(account?: PersonPeriodAccount): {
 // ============================================================================
 
 const STORAGE_KEY = 'esnaf_defteri_state_v1';
+const DAILY_SESSION_KEY = 'esnaf_defteri_daily_session_v1';
+const THEME_STORAGE_KEY = 'esnaf_defteri_theme_v1';
+const APP_LOGO_PATH = './assets/aistudio/image_e3d32ef4.png';
 const PRIMARY_OWNER_EMAIL = 'hamza.alsac42@gmail.com';
+
+interface DailySessionRecord {
+  email: string;
+  displayName: string | null;
+  dateKey: string;
+}
+
+function saveDailySession(user: AuthUser): void {
+  if (!user.email) return;
+  try {
+    const record: DailySessionRecord = {
+      email: normalizeEmail(user.email),
+      displayName: user.displayName ?? null,
+      dateKey: getLocalDateKey(new Date()),
+    };
+    localStorage.setItem(DAILY_SESSION_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore localStorage quota failures
+  }
+}
+
+function loadValidDailySession(state?: AppState | null): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(DAILY_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DailySessionRecord>;
+    if (!parsed.email || parsed.dateKey !== getLocalDateKey(new Date())) {
+      localStorage.removeItem(DAILY_SESSION_KEY);
+      return null;
+    }
+    if (!isEmailAuthorized(parsed.email, state ?? null)) {
+      localStorage.removeItem(DAILY_SESSION_KEY);
+      return null;
+    }
+    return {
+      email: parsed.email,
+      displayName: parsed.displayName ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearDailySession(): void {
+  try {
+    localStorage.removeItem(DAILY_SESSION_KEY);
+  } catch {
+    // Ignore localStorage errors
+  }
+}
+
+interface AppTheme {
+  id: string;
+  name: string;
+  subtitle: string;
+  patternLabel: string;
+  headerBg: string;
+  headerPattern: string;
+  headerBorder: string;
+  canvasBg: string;
+  canvasPattern: string;
+  patternSize: string;
+  accentHex: string;
+  accentSoftHex: string;
+  accentBorderHex: string;
+  accentTextHex: string;
+  logoBg: string;
+  logoRing: string;
+  logoFilter: string;
+  swatchColors: [string, string, string];
+}
+
+const APP_THEMES: AppTheme[] = [
+  {
+    id: 'ha-lacivert-altin',
+    name: 'HA Lacivert & Altın',
+    subtitle: 'Logo uyumlu varsayılan tema',
+    patternLabel: 'İnce Altın Çizgili',
+    headerBg: '#0b1528',
+    headerPattern:
+      'repeating-linear-gradient(135deg, rgba(212,175,55,0.08) 0px, rgba(212,175,55,0.08) 1px, transparent 1px, transparent 18px)',
+    headerBorder: '#1e2f4f',
+    canvasBg: '#f4f6fa',
+    canvasPattern:
+      'repeating-linear-gradient(135deg, rgba(11,21,40,0.03) 0px, rgba(11,21,40,0.03) 1px, transparent 1px, transparent 22px)',
+    patternSize: '22px 22px',
+    accentHex: '#b48618',
+    accentSoftHex: '#fef9e7',
+    accentBorderHex: '#e6ca7a',
+    accentTextHex: '#785609',
+    logoBg: '#0b1528',
+    logoRing: '#d4af37',
+    logoFilter: 'none',
+    swatchColors: ['#0b1528', '#d4af37', '#f4f6fa'],
+  },
+  {
+    id: 'zumrut-defter',
+    name: 'Zümrüt & Krem Defter',
+    subtitle: 'Klasik muhasebe defteri',
+    patternLabel: 'Dikey Defter Sütunu',
+    headerBg: '#064e3b',
+    headerPattern:
+      'linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px)',
+    headerBorder: '#065f46',
+    canvasBg: '#f2f7f4',
+    canvasPattern:
+      'linear-gradient(90deg, rgba(6,78,59,0.04) 1px, transparent 1px), linear-gradient(rgba(6,78,59,0.03) 1px, transparent 1px)',
+    patternSize: '28px 28px',
+    accentHex: '#047857',
+    accentSoftHex: '#ecfdf5',
+    accentBorderHex: '#a7f3d0',
+    accentTextHex: '#065f46',
+    logoBg: '#064e3b',
+    logoRing: '#34d399',
+    logoFilter: 'hue-rotate(92deg) saturate(1.08) brightness(1.04)',
+    swatchColors: ['#064e3b', '#10b981', '#f2f7f4'],
+  },
+  {
+    id: 'bordo-kadife',
+    name: 'Bordo & Antik Pirinç',
+    subtitle: 'Asil koyu yakut tonları',
+    patternLabel: 'Elmas Kafes Deseni',
+    headerBg: '#4c0519',
+    headerPattern:
+      'repeating-linear-gradient(45deg, rgba(251,191,36,0.07) 0 1px, transparent 1px 16px), repeating-linear-gradient(-45deg, rgba(251,191,36,0.07) 0 1px, transparent 1px 16px)',
+    headerBorder: '#881337',
+    canvasBg: '#faf5f6',
+    canvasPattern:
+      'repeating-linear-gradient(45deg, rgba(136,19,55,0.035) 0 1px, transparent 1px 20px), repeating-linear-gradient(-45deg, rgba(136,19,55,0.035) 0 1px, transparent 1px 20px)',
+    patternSize: '28px 28px',
+    accentHex: '#9f1239',
+    accentSoftHex: '#fff1f2',
+    accentBorderHex: '#fecdd3',
+    accentTextHex: '#881337',
+    logoBg: '#4c0519',
+    logoRing: '#f59e0b',
+    logoFilter: 'hue-rotate(-45deg) saturate(1.18) brightness(1.02)',
+    swatchColors: ['#4c0519', '#e11d48', '#faf5f6'],
+  },
+  {
+    id: 'bakir-atolye',
+    name: 'Bakır & Kahve Atölye',
+    subtitle: 'Sıcak zanaatkar dokusu',
+    patternLabel: 'Keten Çapraz Doku',
+    headerBg: '#2c1810',
+    headerPattern:
+      'repeating-linear-gradient(0deg, rgba(245,158,11,0.06) 0 1px, transparent 1px 12px), repeating-linear-gradient(90deg, rgba(245,158,11,0.06) 0 1px, transparent 1px 12px)',
+    headerBorder: '#4a2a1c',
+    canvasBg: '#faf6f0',
+    canvasPattern:
+      'repeating-linear-gradient(0deg, rgba(120,53,15,0.03) 0 1px, transparent 1px 18px), repeating-linear-gradient(90deg, rgba(120,53,15,0.03) 0 1px, transparent 1px 18px)',
+    patternSize: '18px 18px',
+    accentHex: '#b45309',
+    accentSoftHex: '#fffbeb',
+    accentBorderHex: '#fde68a',
+    accentTextHex: '#92400e',
+    logoBg: '#2c1810',
+    logoRing: '#f59e0b',
+    logoFilter: 'sepia(0.32) saturate(1.3) brightness(1.02)',
+    swatchColors: ['#2c1810', '#d97706', '#faf6f0'],
+  },
+  {
+    id: 'safir-mermer',
+    name: 'Safir & Mimari Izgara',
+    subtitle: 'Keskin kurumsal mavi',
+    patternLabel: 'Mimari Plan Izgarası',
+    headerBg: '#172554',
+    headerPattern:
+      'linear-gradient(rgba(147,197,253,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(147,197,253,0.08) 1px, transparent 1px)',
+    headerBorder: '#1e3a8a',
+    canvasBg: '#f1f6fd',
+    canvasPattern:
+      'linear-gradient(rgba(29,78,216,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(29,78,216,0.04) 1px, transparent 1px)',
+    patternSize: '24px 24px',
+    accentHex: '#1d4ed8',
+    accentSoftHex: '#eff6ff',
+    accentBorderHex: '#bfdbfe',
+    accentTextHex: '#1e40af',
+    logoBg: '#172554',
+    logoRing: '#60a5fa',
+    logoFilter: 'hue-rotate(15deg) saturate(1.15) brightness(1.06)',
+    swatchColors: ['#172554', '#2563eb', '#f1f6fd'],
+  },
+  {
+    id: 'antrasit-gumus',
+    name: 'Antrasit & Gümüş',
+    subtitle: 'Minimal metalik çelik',
+    patternLabel: 'Mikro Nokta Matrisi',
+    headerBg: '#18181b',
+    headerPattern:
+      'radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px)',
+    headerBorder: '#27272a',
+    canvasBg: '#f4f4f6',
+    canvasPattern:
+      'radial-gradient(rgba(24,24,27,0.08) 1px, transparent 1px)',
+    patternSize: '18px 18px',
+    accentHex: '#3f3f46',
+    accentSoftHex: '#f4f4f5',
+    accentBorderHex: '#d4d4d8',
+    accentTextHex: '#27272a',
+    logoBg: '#18181b',
+    logoRing: '#a1a1aa',
+    logoFilter: 'grayscale(0.95) contrast(1.12) brightness(1.08)',
+    swatchColors: ['#18181b', '#71717a', '#f4f4f6'],
+  },
+  {
+    id: 'turkuaz-cini',
+    name: 'Turkuaz & Çini Mozaik',
+    subtitle: 'Ferah Akdeniz serinliği',
+    patternLabel: 'Geometrik Çini Kareleri',
+    headerBg: '#0f3d3e',
+    headerPattern:
+      'linear-gradient(135deg, rgba(45,212,191,0.09) 25%, transparent 25%), linear-gradient(225deg, rgba(45,212,191,0.09) 25%, transparent 25%)',
+    headerBorder: '#115e59',
+    canvasBg: '#f0f9f8',
+    canvasPattern:
+      'linear-gradient(135deg, rgba(15,118,110,0.035) 25%, transparent 25%), linear-gradient(225deg, rgba(15,118,110,0.035) 25%, transparent 25%)',
+    patternSize: '26px 26px',
+    accentHex: '#0f766e',
+    accentSoftHex: '#f0fdfa',
+    accentBorderHex: '#99f6e4',
+    accentTextHex: '#115e59',
+    logoBg: '#0f3d3e',
+    logoRing: '#2dd4bf',
+    logoFilter: 'hue-rotate(135deg) saturate(1.1) brightness(1.05)',
+    swatchColors: ['#0f3d3e', '#14b8a6', '#f0f9f8'],
+  },
+  {
+    id: 'indigo-gece',
+    name: 'İndigo & Lavanta',
+    subtitle: 'Modern gece moru',
+    patternLabel: 'Diyagonal Şerit Örgü',
+    headerBg: '#1e1b4b',
+    headerPattern:
+      'repeating-linear-gradient(60deg, rgba(165,180,252,0.08) 0 2px, transparent 2px 16px)',
+    headerBorder: '#312e81',
+    canvasBg: '#f4f4fb',
+    canvasPattern:
+      'repeating-linear-gradient(60deg, rgba(67,56,202,0.03) 0 1px, transparent 1px 20px)',
+    patternSize: '24px 24px',
+    accentHex: '#4338ca',
+    accentSoftHex: '#eef2ff',
+    accentBorderHex: '#c7d2fe',
+    accentTextHex: '#3730a3',
+    logoBg: '#1e1b4b',
+    logoRing: '#818cf8',
+    logoFilter: 'hue-rotate(-145deg) saturate(1.12) brightness(1.06)',
+    swatchColors: ['#1e1b4b', '#6366f1', '#f4f4fb'],
+  },
+  {
+    id: 'zeytin-tas',
+    name: 'Zeytin & Doğal Taş',
+    subtitle: 'Doğal mat kireçtaşı',
+    patternLabel: 'Yatay Fiş Çizgileri',
+    headerBg: '#273218',
+    headerPattern:
+      'repeating-linear-gradient(0deg, rgba(190,242,100,0.07) 0 1px, transparent 1px 14px)',
+    headerBorder: '#3f5226',
+    canvasBg: '#f6f7f2',
+    canvasPattern:
+      'repeating-linear-gradient(0deg, rgba(77,124,15,0.04) 0 1px, transparent 1px 26px)',
+    patternSize: '26px 26px',
+    accentHex: '#4d7c0f',
+    accentSoftHex: '#f7fee7',
+    accentBorderHex: '#d9f99d',
+    accentTextHex: '#3f6212',
+    logoBg: '#273218',
+    logoRing: '#a3e635',
+    logoFilter: 'hue-rotate(48deg) saturate(1.05) brightness(1.04)',
+    swatchColors: ['#273218', '#65a30d', '#f6f7f2'],
+  },
+  {
+    id: 'mercan-kehribar',
+    name: 'Kiremit & Kehribar',
+    subtitle: 'Sıcak toprak ve güneş',
+    patternLabel: 'Balıksırtı Çizgi',
+    headerBg: '#431407',
+    headerPattern:
+      'repeating-linear-gradient(-45deg, rgba(251,146,60,0.08) 0 2px, transparent 2px 16px)',
+    headerBorder: '#7c2d12',
+    canvasBg: '#fbf6f2',
+    canvasPattern:
+      'repeating-linear-gradient(-45deg, rgba(194,65,12,0.035) 0 1px, transparent 1px 18px)',
+    patternSize: '22px 22px',
+    accentHex: '#c2410c',
+    accentSoftHex: '#fff7ed',
+    accentBorderHex: '#fed7aa',
+    accentTextHex: '#9a3412',
+    logoBg: '#431407',
+    logoRing: '#fb923c',
+    logoFilter: 'hue-rotate(-25deg) saturate(1.3) brightness(1.05)',
+    swatchColors: ['#431407', '#ea580c', '#fbf6f2'],
+  },
+  {
+    id: 'okyanus-petrol',
+    name: 'Petrol & Çelik Mavisi',
+    subtitle: 'Derin okyanus ve buz',
+    patternLabel: 'İnce Dalga Şeritleri',
+    headerBg: '#082f49',
+    headerPattern:
+      'repeating-linear-gradient(120deg, rgba(56,189,248,0.09) 0 1px, transparent 1px 15px)',
+    headerBorder: '#0c4a6e',
+    canvasBg: '#f0f7fb',
+    canvasPattern:
+      'repeating-linear-gradient(120deg, rgba(3,105,161,0.035) 0 1px, transparent 1px 20px)',
+    patternSize: '24px 24px',
+    accentHex: '#0369a1',
+    accentSoftHex: '#f0f9ff',
+    accentBorderHex: '#bae6fd',
+    accentTextHex: '#075985',
+    logoBg: '#082f49',
+    logoRing: '#38bdf8',
+    logoFilter: 'hue-rotate(155deg) saturate(1.12) brightness(1.06)',
+    swatchColors: ['#082f49', '#0284c7', '#f0f7fb'],
+  },
+];
+
+function getThemeById(themeId: string): AppTheme {
+  return APP_THEMES.find((t) => t.id === themeId) ?? APP_THEMES[0];
+}
+
+function loadSavedThemeId(): string {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved && APP_THEMES.some((t) => t.id === saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+  return APP_THEMES[0].id;
+}
+
+function saveThemeId(themeId: string): void {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, themeId);
+  } catch {
+    // Ignore storage write failure
+  }
+}
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -464,6 +809,26 @@ function isEmailAuthorized(email: string | null | undefined, state?: AppState | 
     // Ignore localStorage parse failures
   }
   return false;
+}
+
+function enforceSingleOpenPeriod(periods: Period[], preferredPeriodId?: string): Period[] {
+  const openPeriods = periods.filter((p) => p.status === 'open');
+  if (openPeriods.length <= 1) return periods;
+
+  const keeperId =
+    openPeriods.find((p) => p.id === preferredPeriodId)?.id ??
+    openPeriods[openPeriods.length - 1].id;
+  const nowIso = new Date().toISOString();
+
+  return periods.map((p) =>
+    p.id === keeperId || p.status !== 'open'
+      ? p
+      : {
+          ...p,
+          status: 'closed',
+          closedAt: p.closedAt ?? nowIso,
+        }
+  );
 }
 
 function normalizeAndMigrateState(parsed: AppState): {
@@ -522,13 +887,14 @@ function normalizeAndMigrateState(parsed: AppState): {
   });
 
   const authorizedEmails = getAuthorizedEmails(parsed);
+  const singleOpenPeriods = enforceSingleOpenPeriod(migratedPeriods, activePeriodId);
 
   const migratedState: AppState = {
     ...parsed,
     products: nextProducts,
     people: nextPeople,
     activePeriodId,
-    periods: migratedPeriods,
+    periods: singleOpenPeriods,
     rosterVersion: CURRENT_ROSTER_VERSION,
     catalogVersion: CURRENT_CATALOG_VERSION,
     authorizedEmails,
@@ -1195,96 +1561,81 @@ function GoogleSignInButton({
 }
 
 function LoginGate({
+  theme,
   onLogin,
-  onContinueWithoutDrive,
-  verifiedUserEmail,
   isBusy,
   statusText,
   errorMessage,
 }: {
+  theme: AppTheme;
   onLogin: () => void;
-  onContinueWithoutDrive?: () => void;
-  verifiedUserEmail?: string | null;
   isBusy: boolean;
   statusText: string | null;
   errorMessage: string | null;
 }) {
+  const themeVars = {
+    '--theme-bg': theme.canvasBg,
+    '--theme-pattern': theme.canvasPattern,
+    '--theme-pattern-size': theme.patternSize,
+    '--theme-header-bg': theme.headerBg,
+    '--theme-header-pattern': theme.headerPattern,
+  } as CSSProperties;
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-12">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-9 shadow-sm">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-            <ShieldCheck className="h-7 w-7" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Esnaf Defteri
-            </h1>
-            <p className="text-sm font-medium text-slate-500">
-              Yetkili Gmail Girişi ve Google Drive Koruması
-            </p>
-          </div>
-        </div>
-
-        <p className="mt-5 text-[15px] leading-relaxed text-slate-600">
-          Müşteri kayıtları ve cari hesaplar gizlilik nedeniyle kilitlidir. Verileri görüntülemek ve işlemek için yetkili Gmail hesabınızla giriş yaparak Google Drive bağlantısını etkinleştirin.
-        </p>
-
-        <div className="mt-5 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-          <div className="flex items-start gap-2.5">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-            <span>Yalnızca yetkili Gmail hesapları deftere erişebilir; diğer hesaplar engellenir.</span>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-            <span>
-              Giriş yapıldığında Google Drive’daki <strong>{PRIMARY_DRIVE_FILE_NAME}</strong> dosyası otomatik yüklenir ve veri girişi tamamlandıktan 10 sn sonra otomatik yedekleme yapılır.
-            </span>
-          </div>
-        </div>
-
-        {errorMessage && (
+    <div
+      style={themeVars}
+      className="theme-canvas-surface flex min-h-screen items-center justify-center px-4 py-12"
+    >
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-lg">
+        <div
+          className="theme-header-surface flex flex-col items-center px-8 py-9 text-center text-white"
+          style={{ borderBottom: `2px solid ${theme.logoRing}` }}
+        >
           <div
-            role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium leading-relaxed text-red-800"
+            className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl border-2 shadow-lg"
+            style={{
+              backgroundColor: theme.logoBg,
+              borderColor: theme.logoRing,
+            }}
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-            <span className="break-words">{errorMessage}</span>
+            <img
+              src={APP_LOGO_PATH}
+              alt="Esnaf Defteri Logosu"
+              style={{ filter: theme.logoFilter }}
+              className="h-full w-full object-cover"
+            />
           </div>
-        )}
 
-        <div className="mt-6 space-y-3">
+          <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-white">
+            Esnaf Defteri
+          </h1>
+          <p className="mt-1.5 text-sm font-medium text-white/80">
+            Günlük Ürün Takibi ve Cari Hesap Defteri
+          </p>
+        </div>
+
+        <div className="p-7">
+          {errorMessage && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium leading-relaxed text-red-800"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+              <span className="break-words">{errorMessage}</span>
+            </div>
+          )}
+
           <GoogleSignInButton
             onClick={onLogin}
             disabled={isBusy}
             fullWidth
             label={
               isBusy
-                ? statusText ?? 'Giriş yapılıyor ve Drive hazırlanıyor...'
-                : verifiedUserEmail
-                  ? 'Drive İzniyle Tekrar Bağlan'
-                  : 'Gmail ile Giriş Yap ve Drive’ı Etkinleştir'
+                ? statusText ?? 'Giriş yapılıyor...'
+                : 'Gmail ile Giriş Yap'
             }
           />
-
-          {verifiedUserEmail && onContinueWithoutDrive && (
-            <button
-              type="button"
-              onClick={onContinueWithoutDrive}
-              disabled={isBusy}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-60"
-            >
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-              <span>
-                Yetkili Gmail Doğrulandı ({verifiedUserEmail}) · Yerel Modda Devam Et
-              </span>
-            </button>
-          )}
         </div>
-
-        <p className="mt-4 text-center text-xs text-slate-400">
-          Açılan Google penceresinden hesabınızı seçip Google Drive erişim kutucuğunu onaylayın.
-        </p>
       </div>
     </div>
   );
@@ -1780,25 +2131,183 @@ function TopBar({
   onSelectTab,
   onManualSave,
   justSaved,
+  currentTheme,
+  onSelectTheme,
 }: {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   onManualSave: () => void;
   justSaved: boolean;
+  currentTheme: AppTheme;
+  onSelectTheme: (themeId: string) => void;
 }) {
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setThemeMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [themeMenuOpen]);
+
   return (
-    <header className="border-b border-slate-200/90 bg-white/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-6 px-6 py-3.5">
-        <button
-          type="button"
-          onClick={() => onSelectTab('ledger')}
-          className="text-left text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-900"
-        >
-          Esnaf Defteri
-        </button>
+    <header
+      className="theme-header-surface border-b text-white shadow-sm"
+      style={{ borderBottomColor: currentTheme.headerBorder }}
+    >
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-6 px-6 py-3">
+        <div ref={pickerRef} className="relative flex items-center gap-3.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setThemeMenuOpen((prev) => !prev)}
+            aria-expanded={themeMenuOpen}
+            aria-label="Tema ve desen seçmek için logoya tıklayın"
+            title="Tema ve desen seçmek için logoya tıklayın"
+            className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 shadow-sm transition-transform duration-200 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            style={{
+              backgroundColor: currentTheme.logoBg,
+              borderColor: currentTheme.logoRing,
+            }}
+          >
+            <img
+              src={APP_LOGO_PATH}
+              alt="HA Logo"
+              style={{ filter: currentTheme.logoFilter }}
+              className="h-full w-full object-cover"
+            />
+            <span
+              className="absolute right-0.5 bottom-0.5 flex h-4 w-4 items-center justify-center rounded-sm bg-black/70 text-white opacity-85 transition-opacity group-hover:opacity-100"
+              aria-hidden="true"
+            >
+              <Palette className="h-2.5 w-2.5" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab('ledger')}
+            className="text-left whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+          >
+            <span className="block text-xl font-extrabold tracking-tight text-white">
+              Esnaf Defteri
+            </span>
+            <span className="block text-[11px] font-medium text-white/70">
+              {currentTheme.name}
+            </span>
+          </button>
+
+          <AnimatePresence>
+            {themeMenuOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                transition={{ duration: 0.18 }}
+                role="dialog"
+                aria-label="Tema ve desen seçici"
+                className="absolute top-full left-0 z-50 mt-3 w-[440px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <Palette className="h-4 w-4 text-slate-700" aria-hidden="true" />
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">
+                        Tema & Desen Seçimi ({APP_THEMES.length} Tema)
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Logo tonu, renkler ve arka plan deseni birlikte değişir
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setThemeMenuOpen(false)}
+                    aria-label="Tema menüsünü kapat"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="grid max-h-[420px] grid-cols-1 gap-2 overflow-y-auto p-3 sm:grid-cols-2">
+                  {APP_THEMES.map((themeOption) => {
+                    const isSelected = themeOption.id === currentTheme.id;
+                    return (
+                      <button
+                        key={themeOption.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectTheme(themeOption.id);
+                          setThemeMenuOpen(false);
+                        }}
+                        className={`flex items-center gap-3 rounded-xl border p-2.5 text-left transition-all ${
+                          isSelected
+                            ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <div
+                          className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border-2 shadow-2xs"
+                          style={{
+                            backgroundColor: themeOption.logoBg,
+                            borderColor: themeOption.logoRing,
+                          }}
+                        >
+                          <img
+                            src={APP_LOGO_PATH}
+                            alt=""
+                            style={{ filter: themeOption.logoFilter }}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate text-xs font-bold text-slate-900">
+                              {themeOption.name}
+                            </span>
+                            {isSelected && (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                            {themeOption.patternLabel}
+                          </div>
+                          <div className="mt-1.5 flex items-center gap-1.5">
+                            {themeOption.swatchColors.map((hex, idx) => (
+                              <span
+                                key={idx}
+                                className="h-2.5 w-4 rounded-sm border border-black/15"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         <nav
-          className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-slate-200/90 bg-slate-100/90 p-1.5 shadow-inner [perspective:900px]"
+          className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-white/15 bg-black/25 p-1.5 shadow-inner [perspective:900px]"
           aria-label="Ana menü"
         >
           {NAV_ITEMS.map((item) => {
@@ -1808,10 +2317,17 @@ function TopBar({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`relative rounded-lg px-4 py-2 text-sm sm:text-[15px] whitespace-nowrap shrink-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
+                style={
                   isActive
-                    ? 'z-10 -translate-y-0.5 scale-[1.03] border-b-2 border-b-emerald-600 bg-white font-bold text-slate-950 shadow-[0_10px_22px_-6px_rgba(15,23,42,0.22),0_3px_8px_-2px_rgba(15,23,42,0.1)] ring-1 ring-slate-300/90'
-                    : 'font-medium text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                    ? {
+                        borderBottomColor: currentTheme.logoRing,
+                      }
+                    : undefined
+                }
+                className={`relative rounded-lg px-4 py-2 text-sm sm:text-[15px] whitespace-nowrap shrink-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  isActive
+                    ? 'z-10 -translate-y-0.5 scale-[1.03] border-b-2 bg-white font-bold text-slate-950 shadow-[0_10px_22px_-6px_rgba(0,0,0,0.45),0_3px_8px_-2px_rgba(0,0,0,0.22)] ring-1 ring-white/80'
+                    : 'font-medium text-white/80 hover:bg-white/12 hover:text-white'
                 }`}
               >
                 {item.label}
@@ -1824,10 +2340,15 @@ function TopBar({
           <button
             type="button"
             onClick={onManualSave}
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${
-              justSaved
-                ? 'bg-emerald-700 text-white'
-                : 'bg-slate-900 text-white hover:bg-slate-800'
+            style={
+              !justSaved
+                ? {
+                    backgroundColor: currentTheme.accentHex,
+                  }
+                : undefined
+            }
+            className={`inline-flex items-center gap-2 rounded-xl border border-white/15 px-5 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+              justSaved ? 'bg-emerald-600' : ''
             }`}
           >
             <Save className="h-4 w-4" aria-hidden="true" />
@@ -1893,6 +2414,9 @@ function WorkspaceToolbar({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isClosed = activePeriod.status === 'closed';
   const hasAnyOpenPeriod = periods.some((p) => p.status === 'open');
+  const hasFollowingPeriod = periods.some(
+    (p) => p.year * 12 + p.month > activePeriod.year * 12 + activePeriod.month
+  );
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1949,7 +2473,11 @@ function WorkspaceToolbar({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-amber-900 whitespace-nowrap shrink-0 transition-colors hover:bg-amber-100"
               >
                 <Lock className="h-4 w-4" aria-hidden="true" />
-                <span>Dönemi Kapat & Yeni Döneme Devret</span>
+                <span>
+                  {hasFollowingPeriod
+                    ? 'Dönemi Kilitle & Sıradakini Aç'
+                    : 'Dönemi Kapat & Yeni Döneme Devret'}
+                </span>
               </button>
             ) : (
               <>
@@ -2398,9 +2926,7 @@ function LedgerWorkspace({
   onRequestReopenPeriod: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedPersonId, setExpandedPersonId] = useState<string | null>(
-    selectedPersonId || null
-  );
+  const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null);
 
   const isPeriodClosed = period.status === 'closed';
   const displayProducts =
@@ -3745,6 +4271,7 @@ const AUTO_SAVE_IDLE_MS = 10_000;
 export default function App() {
   const [appState, setAppState] = useState<AppState | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('ledger');
+  const [ledgerResetKey, setLedgerResetKey] = useState<number>(0);
   const [selectedPersonId, setSelectedPersonId] = useState<string>('');
   const [justSaved, setJustSaved] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -3752,8 +4279,15 @@ export default function App() {
   const [pendingModal, setPendingModal] = useState<PendingModal>(null);
   const [authEmailsModalOpen, setAuthEmailsModalOpen] = useState<boolean>(false);
 
+  const [themeId, setThemeId] = useState<string>(() => loadSavedThemeId());
+  const currentTheme = useMemo(() => getThemeById(themeId), [themeId]);
+
+  const handleSelectTheme = useCallback((nextThemeId: string) => {
+    setThemeId(nextThemeId);
+    saveThemeId(nextThemeId);
+  }, []);
+
   const [isSessionUnlocked, setIsSessionUnlocked] = useState<boolean>(false);
-  const [verifiedFallbackUser, setVerifiedFallbackUser] = useState<AuthUser | null>(null);
   const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(true);
   const [driveUser, setDriveUser] = useState<AuthUser | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
@@ -3783,6 +4317,29 @@ export default function App() {
   const lastDriveSyncedSigRef = useRef<string>('');
   const prevSigRef = useRef<string>('');
   const suppressNextDirtyRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const localState = loadAppState();
+    const dailyUser = loadValidDailySession(localState);
+    if (!dailyUser) return;
+
+    const sig = getBusinessDataSignature(localState);
+    suppressNextDirtyRef.current = true;
+    prevSigRef.current = sig;
+    lastSavedSigRef.current = sig;
+    lastDriveSyncedSigRef.current = '';
+    lastEditAtRef.current = Date.now() - AUTO_SAVE_IDLE_MS;
+
+    setDriveUser(dailyUser);
+    setNeedsDriveAuth(true);
+    setDriveAutoSyncEnabled(false);
+    setIsSessionUnlocked(true);
+    setAppState(localState);
+    setSelectedPersonId(localState.people[0]?.id ?? '');
+    setDriveSyncError(
+      'Günlük oturumunuz açık; Google Drive yedeklemesi şu an pasif. Yedeklemeye devam etmek için Drive bağlantısını aktifleştirin.'
+    );
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -4004,35 +4561,12 @@ export default function App() {
     );
   };
 
-  const handleContinueWithoutDrive = () => {
-    if (!verifiedFallbackUser || !isEmailAuthorized(verifiedFallbackUser.email, null)) {
-      return;
-    }
-    const localState = loadAppState();
-    const sig = getBusinessDataSignature(localState);
-    suppressNextDirtyRef.current = true;
-    prevSigRef.current = sig;
-    lastSavedSigRef.current = sig;
-    lastDriveSyncedSigRef.current = '';
-    lastEditAtRef.current = Date.now() - AUTO_SAVE_IDLE_MS;
-
-    setDriveUser(verifiedFallbackUser);
-    setNeedsDriveAuth(true);
-    setDriveAutoSyncEnabled(false);
-    setIsSessionUnlocked(true);
-    setAppState(localState);
-    setSelectedPersonId(localState.people[0]?.id ?? '');
-    setDriveSyncError(
-      'Google Drive henüz aktif değil. Yedeklemek için "Drive ile Bağlan" veya "Eşitle" butonunu kullanın.'
-    );
-    showToast('Yetkili Gmail doğrulandı. Veriler yerel modda açıldı.');
-  };
-
   const handleGoogleSignIn = async () => {
     setIsLoggingIn(true);
     setLoginErrorMessage(null);
     setLoginStatusText('Gmail hesabı doğrulanıyor...');
 
+    const wasAlreadyUnlocked = isSessionUnlocked && stateRef.current !== null;
     let verifiedUser: AuthUser | null = null;
     try {
       const result = await googleSignIn();
@@ -4041,8 +4575,8 @@ export default function App() {
       const userEmail = result.user.email ?? '';
       if (!isEmailAuthorized(userEmail, stateRef.current)) {
         await logout();
+        clearDailySession();
         setDriveUser(null);
-        setVerifiedFallbackUser(null);
         setIsSessionUnlocked(false);
         setNeedsDriveAuth(true);
         setAppState(null);
@@ -4053,7 +4587,7 @@ export default function App() {
       }
 
       verifiedUser = result.user;
-      setVerifiedFallbackUser(result.user);
+      saveDailySession(result.user);
 
       setLoginStatusText('Google Drive kontrol ediliyor...');
       const existingDriveFile = await findPrimaryDriveFile();
@@ -4062,7 +4596,18 @@ export default function App() {
       let driveSavedAt: string;
       let statusToast: string;
 
-      if (existingDriveFile) {
+      if (wasAlreadyUnlocked && stateRef.current) {
+        // Oturum zaten açıksa mevcut yerel çalışma verisini koruyup Drive'a yedekle
+        loadedState = stateRef.current;
+        const saved = await saveToPrimaryDriveFile(
+          existingDriveFile?.id ?? driveFileIdRef.current,
+          loadedState
+        );
+        driveFileIdRef.current = saved.id;
+        driveSavedAt = saved.modifiedTime ?? new Date().toISOString();
+        statusToast = 'Google Drive yedeklemesi aktifleştirildi ve verileriniz eşitlendi.';
+        setBackupSuccessBanner('Veri yedeklemesi yapıldı.');
+      } else if (existingDriveFile) {
         setLoginStatusText('Google Drive kayıtlarınız yükleniyor...');
         const remote = await readDriveJsonFile(existingDriveFile.id);
         if (
@@ -4106,28 +4651,28 @@ export default function App() {
       lastEditAtRef.current = Date.now();
 
       setDriveUser(result.user);
-      setVerifiedFallbackUser(result.user);
       setIsSessionUnlocked(true);
       setNeedsDriveAuth(false);
       setAppState(loadedState);
-      setSelectedPersonId(loadedState.people[0]?.id ?? '');
+      if (!wasAlreadyUnlocked) {
+        setSelectedPersonId(loadedState.people[0]?.id ?? '');
+      }
       setLastDriveSavedAt(driveSavedAt);
       setDriveAutoSyncEnabled(true);
       setDriveSyncError(null);
       showToast(statusToast);
     } catch (err) {
       const detailedError = formatGoogleAuthErrorMessage(err);
-      if (!verifiedUser) {
+      if (!verifiedUser && !wasAlreadyUnlocked) {
         await logout();
         driveFileIdRef.current = null;
         setDriveUser(null);
-        setVerifiedFallbackUser(null);
         setIsSessionUnlocked(false);
         setNeedsDriveAuth(true);
         setAppState(null);
         setDriveAutoSyncEnabled(false);
         setLoginErrorMessage(detailedError);
-      } else if (isSessionUnlocked && stateRef.current) {
+      } else if (wasAlreadyUnlocked || (isSessionUnlocked && stateRef.current)) {
         setNeedsDriveAuth(true);
         setDriveAutoSyncEnabled(false);
         setDriveSyncError(detailedError);
@@ -4160,12 +4705,12 @@ export default function App() {
       saveAppState(stateRef.current);
     }
     await logout();
+    clearDailySession();
     driveFileIdRef.current = null;
     lastSavedSigRef.current = '';
     lastDriveSyncedSigRef.current = '';
     prevSigRef.current = '';
     setDriveUser(null);
-    setVerifiedFallbackUser(null);
     setIsSessionUnlocked(false);
     setNeedsDriveAuth(true);
     setAppState(null);
@@ -4898,6 +5443,7 @@ export default function App() {
 
   const handleConfirmClosePeriod = () => {
     const nowIso = new Date().toISOString();
+    let unlockedExistingNextLabel: string | null = null;
 
     setAppState((prev) => {
       if (!prev) return prev;
@@ -4944,15 +5490,28 @@ export default function App() {
 
       const nextYm = getNextYearMonth(closedPeriod.year, closedPeriod.month);
       const nextPeriodId = getPeriodId(nextYm.year, nextYm.month);
-      const existingNextPeriod = prev.periods.find((p) => p.id === nextPeriodId);
+      const sortedChronological = [...prev.periods].sort(
+        (a, b) => a.year * 12 + a.month - (b.year * 12 + b.month)
+      );
+      const existingNextPeriod =
+        prev.periods.find((p) => p.id === nextPeriodId) ??
+        sortedChronological.find(
+          (p) => p.year * 12 + p.month > closedPeriod.year * 12 + closedPeriod.month
+        );
 
       let finalPeriods: Period[];
       let targetActivePeriodId: string;
 
       if (existingNextPeriod) {
-        const refreshedAccounts: Record<string, PersonPeriodAccount> = {
-          ...existingNextPeriod.accounts,
-        };
+        unlockedExistingNextLabel = existingNextPeriod.label;
+        const refreshedAccounts: Record<string, PersonPeriodAccount> = {};
+        for (const [pid, acc] of Object.entries(existingNextPeriod.accounts)) {
+          refreshedAccounts[pid] = {
+            ...acc,
+            isClosed: false,
+            closedAt: undefined,
+          };
+        }
         for (const person of prev.people) {
           const prevAccount = closedPeriod.accounts[person.id];
           const totals = getAccountTotals(prevAccount);
@@ -4961,20 +5520,34 @@ export default function App() {
           refreshedAccounts[person.id] = {
             ...existingNextAccount,
             carryOverBalance: totals.remaining,
+            isClosed: false,
+            closedAt: undefined,
           };
         }
-        finalPeriods = prev.periods.map((p) => {
+        finalPeriods = prev.periods.map((p): Period => {
           if (p.id === closedPeriod.id) return closedPeriod;
           if (p.id === existingNextPeriod.id) {
-            return { ...existingNextPeriod, accounts: refreshedAccounts };
+            return {
+              ...existingNextPeriod,
+              status: 'open',
+              closedAt: undefined,
+              accounts: refreshedAccounts,
+            };
           }
-          return p;
+          return p.status === 'open'
+            ? { ...p, status: 'closed', closedAt: p.closedAt ?? nowIso }
+            : p;
         });
         targetActivePeriodId = existingNextPeriod.id;
       } else {
         const nextPeriod = createNextPeriodFrom(closedPeriod, prev.people, prev.products);
         finalPeriods = [
-          ...prev.periods.map((p) => (p.id === closedPeriod.id ? closedPeriod : p)),
+          ...prev.periods.map((p): Period => {
+            if (p.id === closedPeriod.id) return closedPeriod;
+            return p.status === 'open'
+              ? { ...p, status: 'closed', closedAt: p.closedAt ?? nowIso }
+              : p;
+          }),
           nextPeriod,
         ];
         targetActivePeriodId = nextPeriod.id;
@@ -4982,7 +5555,7 @@ export default function App() {
 
       const nextState: AppState = {
         ...prev,
-        periods: finalPeriods,
+        periods: enforceSingleOpenPeriod(finalPeriods, targetActivePeriodId),
         activePeriodId: targetActivePeriodId,
       };
       saveAppState(nextState);
@@ -4991,11 +5564,16 @@ export default function App() {
     });
 
     setPendingModal(null);
-    showToast('Dönem kapatıldı, veriler kilitlendi ve bakiyeler yeni aya devredildi.');
+    showToast(
+      unlockedExistingNextLabel
+        ? `Dönem kilitlendi, sıradaki dönem (${unlockedExistingNextLabel}) açıldı ve bakiyeler güncellendi.`
+        : 'Dönem kapatıldı, veriler kilitlendi ve bakiyeler yeni aya devredildi.'
+    );
   };
 
   const handleConfirmReopenPeriod = (periodId: string) => {
     let reopenedLabel = '';
+    const nowIso = new Date().toISOString();
     setAppState((prev) => {
       if (!prev) return prev;
       const target = prev.periods.find((p) => p.id === periodId);
@@ -5023,9 +5601,21 @@ export default function App() {
         accounts: unlockedAccounts,
       };
 
+      const nextPeriods: Period[] = prev.periods.map((p) => {
+        if (p.id === periodId) return reopenedPeriod;
+        if (p.status === 'open') {
+          return {
+            ...p,
+            status: 'closed',
+            closedAt: p.closedAt ?? nowIso,
+          };
+        }
+        return p;
+      });
+
       const nextState: AppState = {
         ...prev,
-        periods: prev.periods.map((p) => (p.id === periodId ? reopenedPeriod : p)),
+        periods: enforceSingleOpenPeriod(nextPeriods, periodId),
         activePeriodId: periodId,
       };
       saveAppState(nextState);
@@ -5036,7 +5626,7 @@ export default function App() {
     setPendingModal(null);
     if (reopenedLabel) {
       showToast(
-        `${reopenedLabel} dönemi yeniden açıldı. Veri girişi ve düzenleme yapabilirsiniz.`
+        `${reopenedLabel} dönemi açıldı. Bu dönem kilitlenene kadar diğer tüm dönemler kilitlendi.`
       );
     }
   };
@@ -5044,13 +5634,13 @@ export default function App() {
   const handleStartNewPeriodIfNoneOpen = () => {
     if (!appState) return;
     const latest = appState.periods[appState.periods.length - 1];
-    if (!latest || latest.status === 'open') return;
+    if (!latest || appState.periods.some((p) => p.status === 'open')) return;
     const nextPeriod = createNextPeriodFrom(latest, appState.people, appState.products);
     setAppState((prev) =>
       prev
         ? {
             ...prev,
-            periods: [...prev.periods, nextPeriod],
+            periods: enforceSingleOpenPeriod([...prev.periods, nextPeriod], nextPeriod.id),
             activePeriodId: nextPeriod.id,
           }
         : prev
@@ -5104,23 +5694,53 @@ export default function App() {
       remaining += t.remaining;
     }
     const nextYm = getNextYearMonth(activePeriod.year, activePeriod.month);
+    const nextPeriodId = getPeriodId(nextYm.year, nextYm.month);
+    const sortedChronological = [...appState.periods].sort(
+      (a, b) => a.year * 12 + a.month - (b.year * 12 + b.month)
+    );
+    const existingNext =
+      appState.periods.find((p) => p.id === nextPeriodId) ??
+      sortedChronological.find(
+        (p) => p.year * 12 + p.month > activePeriod.year * 12 + activePeriod.month
+      );
+
     return [
-      { label: 'Kapatılacak Dönem', value: activePeriod.label },
-      { label: 'Yeni Açılacak Dönem', value: getPeriodLabel(nextYm.year, nextYm.month) },
+      { label: 'Kilitlenecek Dönem', value: activePeriod.label },
+      {
+        label: existingNext ? 'Kilidi Açılacak Sıradaki Dönem' : 'Yeni Açılacak Dönem',
+        value: existingNext ? existingNext.label : getPeriodLabel(nextYm.year, nextYm.month),
+      },
       { label: 'Dönem Toplam Hesap', value: formatCurrency(gross) },
       { label: 'Toplam Ödenen', value: formatCurrency(paid) },
-      { label: 'Yeni Aya Devredecek Bakiye', value: formatCurrency(remaining) },
+      { label: 'Devredecek Bakiye', value: formatCurrency(remaining) },
     ];
   }, [activePeriod, appState]);
+
+  const handleSelectNavTab = useCallback((tab: ActiveTab) => {
+    setActiveTab(tab);
+    if (tab === 'ledger') {
+      setLedgerResetKey((k) => k + 1);
+    }
+  }, []);
+
+  const themeVars = useMemo(
+    () =>
+      ({
+        '--theme-bg': currentTheme.canvasBg,
+        '--theme-pattern': currentTheme.canvasPattern,
+        '--theme-pattern-size': currentTheme.patternSize,
+        '--theme-header-bg': currentTheme.headerBg,
+        '--theme-header-pattern': currentTheme.headerPattern,
+        '--theme-accent': currentTheme.accentHex,
+      }) as CSSProperties,
+    [currentTheme]
+  );
 
   if (!isSessionUnlocked || !appState || !activePeriod) {
     return (
       <LoginGate
+        theme={currentTheme}
         onLogin={() => void handleGoogleSignIn()}
-        onContinueWithoutDrive={
-          verifiedFallbackUser ? handleContinueWithoutDrive : undefined
-        }
-        verifiedUserEmail={verifiedFallbackUser?.email ?? null}
         isBusy={isLoggingIn}
         statusText={loginStatusText}
         errorMessage={loginErrorMessage}
@@ -5129,7 +5749,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
+    <div style={themeVars} className="theme-canvas-surface min-h-screen text-slate-900">
       <div className="sticky top-0 z-40">
         <AnimatePresence>
           {backupSuccessBanner && (
@@ -5190,11 +5810,11 @@ export default function App() {
                     />
                     <span>
                       {isLoggingIn
-                        ? 'Giriş Yapılıyor...'
+                        ? 'Aktifleştiriliyor...'
                         : isDriveSyncing
-                          ? 'Eşitleniyor...'
+                          ? 'Yedekleniyor...'
                           : needsDriveAuth
-                            ? 'Google Girişi Yap ve Eşitle'
+                            ? 'Drive’ı Aktifleştir'
                             : 'Eşitle'}
                     </span>
                   </button>
@@ -5215,9 +5835,11 @@ export default function App() {
 
         <TopBar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={handleSelectNavTab}
           onManualSave={handleManualSave}
           justSaved={justSaved}
+          currentTheme={currentTheme}
+          onSelectTheme={handleSelectTheme}
         />
       </div>
 
@@ -5278,6 +5900,7 @@ export default function App() {
       <main>
         {activeTab === 'ledger' && (
           <LedgerWorkspace
+            key={`ledger-${ledgerResetKey}`}
             period={activePeriod}
             products={appState.products}
             people={appState.people}
@@ -5354,10 +5977,10 @@ export default function App() {
 
       <ConfirmModal
         isOpen={pendingModal?.type === 'close-period'}
-        title="Dönemi Kapat ve Yeni Döneme Devret"
-        description="Dönemler ayın 15'inden 15'ine işlemektedir. Bu işlem mevcut döneme ait tüm kişi hesaplarını kalıcı olarak kilitleyip salt okunur hale getirecek ve kalan bakiyeleri otomatik olarak bir sonraki 15-15 dönemine devredecektir."
+        title="Dönemi Kilitle ve Sıradakini Aç"
+        description="Bu işlem mevcut döneme ait tüm kişi hesaplarını kilitleyip salt okunur hale getirecek, kalan bakiyeleri bir sonraki döneme devredecek ve sıradaki dönemin kilidini açacaktır."
         details={closePeriodDetails}
-        confirmLabel="Dönemi Kapat ve Devret"
+        confirmLabel="Dönemi Kilitle ve Sıradakini Aç"
         tone="warning"
         onConfirm={handleConfirmClosePeriod}
         onCancel={() => setPendingModal(null)}
@@ -5365,17 +5988,17 @@ export default function App() {
 
       <ConfirmModal
         isOpen={pendingModal?.type === 'reopen-period'}
-        title="Kapalı Dönemi Yeniden Aç"
+        title="Eski Dönemi Aç"
         description={
           pendingModal?.type === 'reopen-period'
-            ? `"${pendingModal.periodLabel}" dönemi yeniden veri girişine ve düzenlemeye açılacak, dönem içindeki kişi hesap kilitleri kaldırılacaktır. Düzenlemenizi bitirdikten sonra dönemi tekrar kapatarak sonraki aya devreden bakiyeleri güncelleyebilirsiniz.`
+            ? `"${pendingModal.periodLabel}" dönemi yeniden veri girişine ve düzenlemeye açılacak; bu dönem tekrar kilitlenene kadar diğer tüm dönemler kilitlenecektir. Düzenlemeyi bitirip dönemi kilitlediğinizde sıradaki dönemin kilidi otomatik açılır.`
             : ''
         }
         details={
           pendingModal?.type === 'reopen-period'
             ? [
                 { label: 'Açılacak Dönem', value: pendingModal.periodLabel },
-                { label: 'Durum', value: 'Veri girişi ve düzenleme açılacak' },
+                { label: 'Kural', value: 'Kilitlenene kadar diğer dönemler kilitlenir' },
               ]
             : undefined
         }
