@@ -2,6 +2,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Banknote,
+  BookOpenCheck,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
   FileJson,
   FileSpreadsheet,
   FolderOpen,
+  History,
   Lock,
   LockOpen,
   LogOut,
@@ -33,11 +35,14 @@ import {
   Save,
   Search,
   ShieldCheck,
+  Tags,
   Ticket,
   Trash2,
   Upload,
   UserPlus,
+  Users,
   UtensilsCrossed,
+  Wallet,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -98,6 +103,7 @@ export interface PersonPeriodAccount {
   paidAmount: number;
   isClosed: boolean;
   closedAt?: string;
+  whatsappSentAt?: string;
   logs: LedgerLogEntry[];
 }
 
@@ -369,7 +375,7 @@ function buildWhatsAppUrl(phone: string, remainingBalance: number): string | nul
   const normalized = normalizeTurkishPhone(phone);
   if (!normalized) return null;
   const text = encodeURIComponent(buildWhatsAppMessage(remainingBalance));
-  return `https://wa.me/${normalized}?text=${text}`;
+  return `whatsapp://send?phone=${normalized}&text=${text}`;
 }
 
 function getAccountTotals(account?: PersonPeriodAccount): {
@@ -487,17 +493,36 @@ function clearDailySession(): void {
   }
 }
 
+type ThemeMotif =
+  | 'filigree'
+  | 'ledger'
+  | 'diamond'
+  | 'crosshatch'
+  | 'blueprint'
+  | 'dots'
+  | 'tile'
+  | 'chevron'
+  | 'lines'
+  | 'herringbone'
+  | 'waves';
+
 interface AppTheme {
   id: string;
   name: string;
   subtitle: string;
   patternLabel: string;
+  fontFamily: string;
+  fontLabel: string;
+  motif: ThemeMotif;
   headerBg: string;
   headerPattern: string;
   headerBorder: string;
   canvasBg: string;
   canvasPattern: string;
   patternSize: string;
+  surfaceHex: string;
+  surfaceAltHex: string;
+  cardBorderHex: string;
   accentHex: string;
   accentSoftHex: string;
   accentBorderHex: string;
@@ -514,6 +539,9 @@ const APP_THEMES: AppTheme[] = [
     name: 'HA Lacivert & Altın',
     subtitle: 'Logo uyumlu varsayılan tema',
     patternLabel: 'İnce Altın Çizgili',
+    fontFamily: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Plus Jakarta Sans',
+    motif: 'filigree',
     headerBg: '#0b1528',
     headerPattern:
       'repeating-linear-gradient(135deg, rgba(212,175,55,0.08) 0px, rgba(212,175,55,0.08) 1px, transparent 1px, transparent 18px)',
@@ -522,6 +550,9 @@ const APP_THEMES: AppTheme[] = [
     canvasPattern:
       'repeating-linear-gradient(135deg, rgba(11,21,40,0.03) 0px, rgba(11,21,40,0.03) 1px, transparent 1px, transparent 22px)',
     patternSize: '22px 22px',
+    surfaceHex: '#fffefb',
+    surfaceAltHex: '#f6f2e5',
+    cardBorderHex: '#e2dac2',
     accentHex: '#b48618',
     accentSoftHex: '#fef9e7',
     accentBorderHex: '#e6ca7a',
@@ -529,21 +560,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#0b1528',
     logoRing: '#d4af37',
     logoFilter: 'none',
-    swatchColors: ['#0b1528', '#d4af37', '#f4f6fa'],
+    swatchColors: ['#0b1528', '#d4af37', '#f6f2e5'],
   },
   {
     id: 'zumrut-defter',
     name: 'Zümrüt & Krem Defter',
     subtitle: 'Klasik muhasebe defteri',
     patternLabel: 'Dikey Defter Sütunu',
+    fontFamily: '"Manrope", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Manrope',
+    motif: 'ledger',
     headerBg: '#064e3b',
     headerPattern:
       'linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px)',
     headerBorder: '#065f46',
-    canvasBg: '#f2f7f4',
+    canvasBg: '#eff6f1',
     canvasPattern:
       'linear-gradient(90deg, rgba(6,78,59,0.04) 1px, transparent 1px), linear-gradient(rgba(6,78,59,0.03) 1px, transparent 1px)',
     patternSize: '28px 28px',
+    surfaceHex: '#fcfefd',
+    surfaceAltHex: '#ebf5ef',
+    cardBorderHex: '#c6e2d1',
     accentHex: '#047857',
     accentSoftHex: '#ecfdf5',
     accentBorderHex: '#a7f3d0',
@@ -551,21 +588,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#064e3b',
     logoRing: '#34d399',
     logoFilter: 'hue-rotate(92deg) saturate(1.08) brightness(1.04)',
-    swatchColors: ['#064e3b', '#10b981', '#f2f7f4'],
+    swatchColors: ['#064e3b', '#10b981', '#ebf5ef'],
   },
   {
     id: 'bordo-kadife',
     name: 'Bordo & Antik Pirinç',
     subtitle: 'Asil koyu yakut tonları',
     patternLabel: 'Elmas Kafes Deseni',
+    fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Bricolage Grotesque',
+    motif: 'diamond',
     headerBg: '#4c0519',
     headerPattern:
       'repeating-linear-gradient(45deg, rgba(251,191,36,0.07) 0 1px, transparent 1px 16px), repeating-linear-gradient(-45deg, rgba(251,191,36,0.07) 0 1px, transparent 1px 16px)',
     headerBorder: '#881337',
-    canvasBg: '#faf5f6',
+    canvasBg: '#faf3f5',
     canvasPattern:
       'repeating-linear-gradient(45deg, rgba(136,19,55,0.035) 0 1px, transparent 1px 20px), repeating-linear-gradient(-45deg, rgba(136,19,55,0.035) 0 1px, transparent 1px 20px)',
     patternSize: '28px 28px',
+    surfaceHex: '#fffcfd',
+    surfaceAltHex: '#faedf1',
+    cardBorderHex: '#ebcfd8',
     accentHex: '#9f1239',
     accentSoftHex: '#fff1f2',
     accentBorderHex: '#fecdd3',
@@ -573,21 +616,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#4c0519',
     logoRing: '#f59e0b',
     logoFilter: 'hue-rotate(-45deg) saturate(1.18) brightness(1.02)',
-    swatchColors: ['#4c0519', '#e11d48', '#faf5f6'],
+    swatchColors: ['#4c0519', '#e11d48', '#faedf1'],
   },
   {
     id: 'bakir-atolye',
     name: 'Bakır & Kahve Atölye',
     subtitle: 'Sıcak zanaatkar dokusu',
     patternLabel: 'Keten Çapraz Doku',
+    fontFamily: '"Outfit", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Outfit',
+    motif: 'crosshatch',
     headerBg: '#2c1810',
     headerPattern:
       'repeating-linear-gradient(0deg, rgba(245,158,11,0.06) 0 1px, transparent 1px 12px), repeating-linear-gradient(90deg, rgba(245,158,11,0.06) 0 1px, transparent 1px 12px)',
     headerBorder: '#4a2a1c',
-    canvasBg: '#faf6f0',
+    canvasBg: '#f9f4eb',
     canvasPattern:
       'repeating-linear-gradient(0deg, rgba(120,53,15,0.03) 0 1px, transparent 1px 18px), repeating-linear-gradient(90deg, rgba(120,53,15,0.03) 0 1px, transparent 1px 18px)',
     patternSize: '18px 18px',
+    surfaceHex: '#fffdf9',
+    surfaceAltHex: '#f6ede0',
+    cardBorderHex: '#e7d5be',
     accentHex: '#b45309',
     accentSoftHex: '#fffbeb',
     accentBorderHex: '#fde68a',
@@ -595,21 +644,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#2c1810',
     logoRing: '#f59e0b',
     logoFilter: 'sepia(0.32) saturate(1.3) brightness(1.02)',
-    swatchColors: ['#2c1810', '#d97706', '#faf6f0'],
+    swatchColors: ['#2c1810', '#d97706', '#f6ede0'],
   },
   {
     id: 'safir-mermer',
     name: 'Safir & Mimari Izgara',
     subtitle: 'Keskin kurumsal mavi',
     patternLabel: 'Mimari Plan Izgarası',
+    fontFamily: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'IBM Plex Sans',
+    motif: 'blueprint',
     headerBg: '#172554',
     headerPattern:
       'linear-gradient(rgba(147,197,253,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(147,197,253,0.08) 1px, transparent 1px)',
     headerBorder: '#1e3a8a',
-    canvasBg: '#f1f6fd',
+    canvasBg: '#eef4fc',
     canvasPattern:
       'linear-gradient(rgba(29,78,216,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(29,78,216,0.04) 1px, transparent 1px)',
     patternSize: '24px 24px',
+    surfaceHex: '#fcfdff',
+    surfaceAltHex: '#eaf1fc',
+    cardBorderHex: '#c7daf7',
     accentHex: '#1d4ed8',
     accentSoftHex: '#eff6ff',
     accentBorderHex: '#bfdbfe',
@@ -617,21 +672,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#172554',
     logoRing: '#60a5fa',
     logoFilter: 'hue-rotate(15deg) saturate(1.15) brightness(1.06)',
-    swatchColors: ['#172554', '#2563eb', '#f1f6fd'],
+    swatchColors: ['#172554', '#2563eb', '#eaf1fc'],
   },
   {
     id: 'antrasit-gumus',
     name: 'Antrasit & Gümüş',
     subtitle: 'Minimal metalik çelik',
     patternLabel: 'Mikro Nokta Matrisi',
+    fontFamily: '"Public Sans", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Public Sans',
+    motif: 'dots',
     headerBg: '#18181b',
     headerPattern:
       'radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px)',
     headerBorder: '#27272a',
-    canvasBg: '#f4f4f6',
+    canvasBg: '#f1f2f5',
     canvasPattern:
       'radial-gradient(rgba(24,24,27,0.08) 1px, transparent 1px)',
     patternSize: '18px 18px',
+    surfaceHex: '#ffffff',
+    surfaceAltHex: '#eceef2',
+    cardBorderHex: '#d4d7df',
     accentHex: '#3f3f46',
     accentSoftHex: '#f4f4f5',
     accentBorderHex: '#d4d4d8',
@@ -639,21 +700,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#18181b',
     logoRing: '#a1a1aa',
     logoFilter: 'grayscale(0.95) contrast(1.12) brightness(1.08)',
-    swatchColors: ['#18181b', '#71717a', '#f4f4f6'],
+    swatchColors: ['#18181b', '#71717a', '#eceef2'],
   },
   {
     id: 'turkuaz-cini',
     name: 'Turkuaz & Çini Mozaik',
     subtitle: 'Ferah Akdeniz serinliği',
     patternLabel: 'Geometrik Çini Kareleri',
+    fontFamily: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'DM Sans',
+    motif: 'tile',
     headerBg: '#0f3d3e',
     headerPattern:
       'linear-gradient(135deg, rgba(45,212,191,0.09) 25%, transparent 25%), linear-gradient(225deg, rgba(45,212,191,0.09) 25%, transparent 25%)',
     headerBorder: '#115e59',
-    canvasBg: '#f0f9f8',
+    canvasBg: '#edf7f6',
     canvasPattern:
       'linear-gradient(135deg, rgba(15,118,110,0.035) 25%, transparent 25%), linear-gradient(225deg, rgba(15,118,110,0.035) 25%, transparent 25%)',
     patternSize: '26px 26px',
+    surfaceHex: '#fbfffe',
+    surfaceAltHex: '#e7f5f3',
+    cardBorderHex: '#bfe4df',
     accentHex: '#0f766e',
     accentSoftHex: '#f0fdfa',
     accentBorderHex: '#99f6e4',
@@ -661,21 +728,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#0f3d3e',
     logoRing: '#2dd4bf',
     logoFilter: 'hue-rotate(135deg) saturate(1.1) brightness(1.05)',
-    swatchColors: ['#0f3d3e', '#14b8a6', '#f0f9f8'],
+    swatchColors: ['#0f3d3e', '#14b8a6', '#e7f5f3'],
   },
   {
     id: 'indigo-gece',
     name: 'İndigo & Lavanta',
     subtitle: 'Modern gece moru',
     patternLabel: 'Diyagonal Şerit Örgü',
+    fontFamily: '"Sora", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Sora',
+    motif: 'chevron',
     headerBg: '#1e1b4b',
     headerPattern:
       'repeating-linear-gradient(60deg, rgba(165,180,252,0.08) 0 2px, transparent 2px 16px)',
     headerBorder: '#312e81',
-    canvasBg: '#f4f4fb',
+    canvasBg: '#f1f1fa',
     canvasPattern:
       'repeating-linear-gradient(60deg, rgba(67,56,202,0.03) 0 1px, transparent 1px 20px)',
     patternSize: '24px 24px',
+    surfaceHex: '#fdfcff',
+    surfaceAltHex: '#eceefa',
+    cardBorderHex: '#d0d4f4',
     accentHex: '#4338ca',
     accentSoftHex: '#eef2ff',
     accentBorderHex: '#c7d2fe',
@@ -683,21 +756,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#1e1b4b',
     logoRing: '#818cf8',
     logoFilter: 'hue-rotate(-145deg) saturate(1.12) brightness(1.06)',
-    swatchColors: ['#1e1b4b', '#6366f1', '#f4f4fb'],
+    swatchColors: ['#1e1b4b', '#6366f1', '#eceefa'],
   },
   {
     id: 'zeytin-tas',
     name: 'Zeytin & Doğal Taş',
     subtitle: 'Doğal mat kireçtaşı',
     patternLabel: 'Yatay Fiş Çizgileri',
+    fontFamily: '"Nunito Sans", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Nunito Sans',
+    motif: 'lines',
     headerBg: '#273218',
     headerPattern:
       'repeating-linear-gradient(0deg, rgba(190,242,100,0.07) 0 1px, transparent 1px 14px)',
     headerBorder: '#3f5226',
-    canvasBg: '#f6f7f2',
+    canvasBg: '#f4f6ee',
     canvasPattern:
       'repeating-linear-gradient(0deg, rgba(77,124,15,0.04) 0 1px, transparent 1px 26px)',
     patternSize: '26px 26px',
+    surfaceHex: '#fefefb',
+    surfaceAltHex: '#eff4e4',
+    cardBorderHex: '#d5e1bb',
     accentHex: '#4d7c0f',
     accentSoftHex: '#f7fee7',
     accentBorderHex: '#d9f99d',
@@ -705,21 +784,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#273218',
     logoRing: '#a3e635',
     logoFilter: 'hue-rotate(48deg) saturate(1.05) brightness(1.04)',
-    swatchColors: ['#273218', '#65a30d', '#f6f7f2'],
+    swatchColors: ['#273218', '#65a30d', '#eff4e4'],
   },
   {
     id: 'mercan-kehribar',
     name: 'Kiremit & Kehribar',
     subtitle: 'Sıcak toprak ve güneş',
     patternLabel: 'Balıksırtı Çizgi',
+    fontFamily: '"Rubik", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Rubik',
+    motif: 'herringbone',
     headerBg: '#431407',
     headerPattern:
       'repeating-linear-gradient(-45deg, rgba(251,146,60,0.08) 0 2px, transparent 2px 16px)',
     headerBorder: '#7c2d12',
-    canvasBg: '#fbf6f2',
+    canvasBg: '#faf3ed',
     canvasPattern:
       'repeating-linear-gradient(-45deg, rgba(194,65,12,0.035) 0 1px, transparent 1px 18px)',
     patternSize: '22px 22px',
+    surfaceHex: '#fffcf9',
+    surfaceAltHex: '#faeee3',
+    cardBorderHex: '#edd0b7',
     accentHex: '#c2410c',
     accentSoftHex: '#fff7ed',
     accentBorderHex: '#fed7aa',
@@ -727,21 +812,27 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#431407',
     logoRing: '#fb923c',
     logoFilter: 'hue-rotate(-25deg) saturate(1.3) brightness(1.05)',
-    swatchColors: ['#431407', '#ea580c', '#fbf6f2'],
+    swatchColors: ['#431407', '#ea580c', '#faeee3'],
   },
   {
     id: 'okyanus-petrol',
     name: 'Petrol & Çelik Mavisi',
     subtitle: 'Derin okyanus ve buz',
     patternLabel: 'İnce Dalga Şeritleri',
+    fontFamily: '"Barlow", ui-sans-serif, system-ui, sans-serif',
+    fontLabel: 'Barlow',
+    motif: 'waves',
     headerBg: '#082f49',
     headerPattern:
       'repeating-linear-gradient(120deg, rgba(56,189,248,0.09) 0 1px, transparent 1px 15px)',
     headerBorder: '#0c4a6e',
-    canvasBg: '#f0f7fb',
+    canvasBg: '#edf5fa',
     canvasPattern:
       'repeating-linear-gradient(120deg, rgba(3,105,161,0.035) 0 1px, transparent 1px 20px)',
     patternSize: '24px 24px',
+    surfaceHex: '#fbfdff',
+    surfaceAltHex: '#e7f3fa',
+    cardBorderHex: '#c0dff1',
     accentHex: '#0369a1',
     accentSoftHex: '#f0f9ff',
     accentBorderHex: '#bae6fd',
@@ -749,7 +840,7 @@ const APP_THEMES: AppTheme[] = [
     logoBg: '#082f49',
     logoRing: '#38bdf8',
     logoFilter: 'hue-rotate(155deg) saturate(1.12) brightness(1.06)',
-    swatchColors: ['#082f49', '#0284c7', '#f0f7fb'],
+    swatchColors: ['#082f49', '#0284c7', '#e7f3fa'],
   },
 ];
 
@@ -1579,6 +1670,15 @@ function LoginGate({
     '--theme-pattern-size': theme.patternSize,
     '--theme-header-bg': theme.headerBg,
     '--theme-header-pattern': theme.headerPattern,
+    '--theme-font-sans': theme.fontFamily,
+    '--theme-surface': theme.surfaceHex,
+    '--theme-surface-alt': theme.surfaceAltHex,
+    '--theme-card-border': theme.cardBorderHex,
+    '--theme-accent': theme.accentHex,
+    '--theme-accent-soft': theme.accentSoftHex,
+    '--theme-accent-border': theme.accentBorderHex,
+    '--theme-accent-text': theme.accentTextHex,
+    '--theme-logo-ring': theme.logoRing,
   } as CSSProperties;
 
   return (
@@ -2118,12 +2218,176 @@ function ProductIconBadge({
   );
 }
 
-const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
-  { id: 'ledger', label: 'Günlük Takip' },
-  { id: 'accounts', label: 'Hesap' },
-  { id: 'people', label: 'Kişi Yönetimi' },
-  { id: 'products', label: 'Ürün & Fiyatlar' },
-  { id: 'history', label: 'İşlem Geçmişi' },
+function ThemeBlockOrnament({
+  motif,
+  className = '',
+}: {
+  motif: ThemeMotif;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 96 64"
+      fill="none"
+      className={`pointer-events-none select-none ${className}`}
+    >
+      {motif === 'filigree' && (
+        <>
+          <path
+            d="M16 10H86V54"
+            stroke="var(--theme-accent, #b48618)"
+            strokeWidth="1.25"
+            strokeOpacity="0.35"
+          />
+          <path
+            d="M34 18H78V46"
+            stroke="var(--theme-logo-ring, #d4af37)"
+            strokeWidth="1"
+            strokeOpacity="0.35"
+          />
+          <rect
+            x="73"
+            y="13"
+            width="10"
+            height="10"
+            transform="rotate(45 78 18)"
+            stroke="var(--theme-accent, #b48618)"
+            strokeWidth="1.2"
+            strokeOpacity="0.4"
+          />
+        </>
+      )}
+      {motif === 'ledger' && (
+        <>
+          <line x1="22" y1="8" x2="22" y2="56" stroke="var(--theme-accent, #047857)" strokeOpacity="0.25" strokeWidth="1.2" />
+          <line x1="38" y1="14" x2="88" y2="14" stroke="var(--theme-accent, #047857)" strokeOpacity="0.25" strokeWidth="1" />
+          <line x1="38" y1="26" x2="88" y2="26" stroke="var(--theme-accent, #047857)" strokeOpacity="0.2" strokeWidth="1" />
+          <line x1="38" y1="38" x2="88" y2="38" stroke="var(--theme-accent, #047857)" strokeOpacity="0.16" strokeWidth="1" />
+          <circle cx="78" cy="14" r="4" fill="var(--theme-logo-ring, #34d399)" fillOpacity="0.35" />
+        </>
+      )}
+      {motif === 'diamond' && (
+        <>
+          <polygon
+            points="72,8 88,24 72,40 56,24"
+            stroke="var(--theme-accent, #9f1239)"
+            strokeOpacity="0.32"
+            strokeWidth="1.2"
+          />
+          <polygon
+            points="52,18 64,30 52,42 40,30"
+            stroke="var(--theme-logo-ring, #f59e0b)"
+            strokeOpacity="0.35"
+            strokeWidth="1"
+          />
+        </>
+      )}
+      {motif === 'crosshatch' && (
+        <>
+          <path
+            d="M36 12H88M36 24H88M52 6V48M68 6V48M82 6V48"
+            stroke="var(--theme-accent, #b45309)"
+            strokeOpacity="0.24"
+            strokeWidth="1"
+          />
+          <rect x="64" y="10" width="8" height="8" fill="var(--theme-logo-ring, #f59e0b)" fillOpacity="0.25" />
+        </>
+      )}
+      {motif === 'blueprint' && (
+        <>
+          <rect x="44" y="10" width="42" height="42" stroke="var(--theme-accent, #1d4ed8)" strokeOpacity="0.25" strokeWidth="1" />
+          <path d="M44 24H86M58 10V52M72 10V52" stroke="var(--theme-accent, #1d4ed8)" strokeOpacity="0.2" strokeWidth="0.9" />
+          <circle cx="72" cy="24" r="9" stroke="var(--theme-logo-ring, #60a5fa)" strokeOpacity="0.4" strokeWidth="1.2" />
+        </>
+      )}
+      {motif === 'dots' && (
+        <>
+          {[44, 56, 68, 80].map((cx) =>
+            [12, 24, 36, 48].map((cy) => (
+              <circle
+                key={`${cx}-${cy}`}
+                cx={cx}
+                cy={cy}
+                r={cx === 80 && cy === 12 ? 2.5 : 1.5}
+                fill="var(--theme-accent, #3f3f46)"
+                fillOpacity={cx + cy > 80 ? 0.35 : 0.2}
+              />
+            ))
+          )}
+        </>
+      )}
+      {motif === 'tile' && (
+        <>
+          <path
+            d="M48 12L62 26L48 40L34 26Z M72 12L86 26L72 40L58 26Z"
+            stroke="var(--theme-accent, #0f766e)"
+            strokeOpacity="0.3"
+            strokeWidth="1.2"
+          />
+          <circle cx="60" cy="26" r="3" fill="var(--theme-logo-ring, #2dd4bf)" fillOpacity="0.4" />
+        </>
+      )}
+      {motif === 'chevron' && (
+        <>
+          <path
+            d="M36 16L54 32L36 48 M54 16L72 32L54 48 M72 16L90 32L72 48"
+            stroke="var(--theme-accent, #4338ca)"
+            strokeOpacity="0.3"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {motif === 'lines' && (
+        <>
+          <path
+            d="M28 14H88 M42 24H88 M54 34H88 M68 44H88"
+            stroke="var(--theme-accent, #4d7c0f)"
+            strokeOpacity="0.32"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+          <circle cx="84" cy="14" r="3" fill="var(--theme-logo-ring, #a3e635)" fillOpacity="0.45" />
+        </>
+      )}
+      {motif === 'herringbone' && (
+        <>
+          <path
+            d="M44 10L64 26L44 42 M64 10L84 26L64 42 M54 52L74 36"
+            stroke="var(--theme-accent, #c2410c)"
+            strokeOpacity="0.3"
+            strokeWidth="1.4"
+          />
+          <circle cx="76" cy="14" r="2.5" fill="var(--theme-logo-ring, #fb923c)" fillOpacity="0.45" />
+        </>
+      )}
+      {motif === 'waves' && (
+        <>
+          <path
+            d="M20 18C34 8 48 28 62 18C74 10 82 22 92 16 M26 34C40 24 54 44 68 34C78 26 84 36 92 32"
+            stroke="var(--theme-accent, #0369a1)"
+            strokeOpacity="0.3"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+const NAV_ITEMS: {
+  id: ActiveTab;
+  label: string;
+  icon: typeof BookOpenCheck;
+}[] = [
+  { id: 'ledger', label: 'Günlük Takip', icon: BookOpenCheck },
+  { id: 'accounts', label: 'Hesap', icon: Wallet },
+  { id: 'people', label: 'Kişi Yönetimi', icon: Users },
+  { id: 'products', label: 'Ürün & Fiyatlar', icon: Tags },
+  { id: 'history', label: 'İşlem Geçmişi', icon: History },
 ];
 
 function TopBar({
@@ -2205,9 +2469,6 @@ function TopBar({
             <span className="block text-xl font-extrabold tracking-tight text-white">
               Esnaf Defteri
             </span>
-            <span className="block text-[11px] font-medium text-white/70">
-              {currentTheme.name}
-            </span>
           </button>
 
           <AnimatePresence>
@@ -2219,17 +2480,17 @@ function TopBar({
                 transition={{ duration: 0.18 }}
                 role="dialog"
                 aria-label="Tema ve desen seçici"
-                className="absolute top-full left-0 z-50 mt-3 w-[440px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
+                className="absolute top-full left-0 z-50 mt-3 w-[480px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
               >
                 <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
                   <div className="flex items-center gap-2">
                     <Palette className="h-4 w-4 text-slate-700" aria-hidden="true" />
                     <div>
                       <h2 className="text-sm font-bold text-slate-900">
-                        Tema & Desen Seçimi ({APP_THEMES.length} Tema)
+                        Tema, Yazı Tipi & Desen ({APP_THEMES.length} Tema)
                       </h2>
                       <p className="text-xs text-slate-500">
-                        Logo tonu, renkler ve arka plan deseni birlikte değişir
+                        Logo, renkler, blok dokuları, ikonlar ve yazı tipi birlikte değişir
                       </p>
                     </div>
                   </div>
@@ -2243,7 +2504,7 @@ function TopBar({
                   </button>
                 </div>
 
-                <div className="grid max-h-[420px] grid-cols-1 gap-2 overflow-y-auto p-3 sm:grid-cols-2">
+                <div className="grid max-h-[430px] grid-cols-1 gap-2 overflow-y-auto p-3 sm:grid-cols-2">
                   {APP_THEMES.map((themeOption) => {
                     const isSelected = themeOption.id === currentTheme.id;
                     return (
@@ -2254,6 +2515,7 @@ function TopBar({
                           onSelectTheme(themeOption.id);
                           setThemeMenuOpen(false);
                         }}
+                        style={{ fontFamily: themeOption.fontFamily }}
                         className={`flex items-center gap-3 rounded-xl border p-2.5 text-left transition-all ${
                           isSelected
                             ? 'border-slate-900 bg-slate-50 ring-1 ring-slate-900'
@@ -2285,7 +2547,7 @@ function TopBar({
                             )}
                           </div>
                           <div className="mt-0.5 truncate text-[11px] text-slate-500">
-                            {themeOption.patternLabel}
+                            {themeOption.fontLabel} · {themeOption.patternLabel}
                           </div>
                           <div className="mt-1.5 flex items-center gap-1.5">
                             {themeOption.swatchColors.map((hex, idx) => (
@@ -2312,6 +2574,7 @@ function TopBar({
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
+            const NavIcon = item.icon;
             return (
               <button
                 key={item.id}
@@ -2324,13 +2587,32 @@ function TopBar({
                       }
                     : undefined
                 }
-                className={`relative rounded-lg px-4 py-2 text-sm sm:text-[15px] whitespace-nowrap shrink-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                className={`relative inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm sm:text-[15px] whitespace-nowrap shrink-0 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                   isActive
                     ? 'z-10 -translate-y-0.5 scale-[1.03] border-b-2 bg-white font-bold text-slate-950 shadow-[0_10px_22px_-6px_rgba(0,0,0,0.45),0_3px_8px_-2px_rgba(0,0,0,0.22)] ring-1 ring-white/80'
-                    : 'font-medium text-white/80 hover:bg-white/12 hover:text-white'
+                    : 'font-medium text-white/85 hover:bg-white/12 hover:text-white'
                 }`}
               >
-                {item.label}
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition-colors"
+                  style={
+                    isActive
+                      ? {
+                          backgroundColor: currentTheme.accentSoftHex,
+                          borderColor: currentTheme.accentBorderHex,
+                          color: currentTheme.accentTextHex,
+                        }
+                      : {
+                          backgroundColor: 'rgba(255,255,255,0.08)',
+                          borderColor: 'rgba(255,255,255,0.14)',
+                          color: currentTheme.logoRing,
+                        }
+                  }
+                >
+                  <NavIcon className="h-3.5 w-3.5" />
+                </span>
+                <span>{item.label}</span>
               </button>
             );
           })}
@@ -2429,9 +2711,9 @@ function WorkspaceToolbar({
   const displayBackupTime = lastDriveSavedAt ?? lastSavedAt;
 
   return (
-    <section className="border-b border-slate-200 bg-white">
-      <div className="mx-auto max-w-[1440px] divide-y divide-slate-100 px-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+    <section className="theme-card border-b shadow-2xs">
+      <div className="mx-auto max-w-[1440px]">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-3.5">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2.5">
               <label
@@ -2540,7 +2822,7 @@ function WorkspaceToolbar({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+        <div className="theme-band flex flex-wrap items-center justify-between gap-3 border-t px-6 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
               {needsDriveAuth ? (
@@ -2629,7 +2911,7 @@ function WorkspaceToolbar({
                   type="button"
                   onClick={onRequestDriveManualSave}
                   disabled={isDriveSyncing}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800 disabled:opacity-50"
+                  className="theme-accent-btn inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition-all disabled:opacity-50"
                 >
                   <Cloud className="h-4 w-4" aria-hidden="true" />
                   <span>Drive’a Kaydet</span>
@@ -2731,9 +3013,15 @@ function ProductEntryCard({
 
   return (
     <div
-      className={`flex h-full flex-col justify-between rounded-xl border bg-white p-4 transition-colors ${
-        todayQty > 0 ? 'border-emerald-300 ring-1 ring-emerald-200/70' : 'border-slate-200'
-      }`}
+      style={
+        todayQty > 0
+          ? {
+              borderColor: 'var(--theme-accent, #047857)',
+              boxShadow: '0 0 0 1px var(--theme-accent-border, #a7f3d0)',
+            }
+          : undefined
+      }
+      className="theme-card flex h-full flex-col justify-between overflow-hidden rounded-xl border p-4 transition-all"
     >
       <div>
         <div className="flex items-start justify-between gap-2.5">
@@ -2743,7 +3031,10 @@ function ProductEntryCard({
               <div className="truncate text-sm font-bold text-slate-900" title={product.name}>
                 {product.name}
               </div>
-              <div className="font-mono text-sm font-bold text-emerald-800 tabular-nums">
+              <div
+                style={{ color: 'var(--theme-accent-text, #065f46)' }}
+                className="font-mono text-sm font-bold tabular-nums"
+              >
                 {formatCurrency(product.price)}
               </div>
             </div>
@@ -2803,7 +3094,7 @@ function ProductEntryCard({
           disabled={isLocked}
           onClick={() => handleStep(1)}
           aria-label={`${product.name} 1 artır`}
-          className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-emerald-700 bg-emerald-700 text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
+          className="theme-accent-btn flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border transition-all disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -2844,7 +3135,7 @@ function CashEntryBar({
   };
 
   return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3.5">
+    <div className="theme-card mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border px-4 py-3.5 shadow-2xs">
       <div className="flex items-center gap-3">
         <ProductIconBadge productName="NAKİT" size="md" />
         <div>
@@ -2882,7 +3173,7 @@ function CashEntryBar({
           type="button"
           disabled={isLocked || !isValidAmount}
           onClick={handleCharge}
-          className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+          className="theme-accent-btn inline-flex h-10 items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-400"
         >
           <Banknote className="h-4 w-4" aria-hidden="true" />
           <span>Hesaba Nakit Ekle</span>
@@ -2892,7 +3183,7 @@ function CashEntryBar({
           type="button"
           disabled={isLocked || !isValidAmount}
           onClick={handlePayment}
-          className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-900 whitespace-nowrap transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+          className="theme-accent-soft inline-flex h-10 items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           <span>Nakit Ödeme Al</span>
@@ -2913,6 +3204,7 @@ function LedgerWorkspace({
   onAddCashPayment,
   onClearTodayPerson,
   onRequestReopenPeriod,
+  currentTheme,
 }: {
   period: Period;
   products: Product[];
@@ -2924,6 +3216,7 @@ function LedgerWorkspace({
   onAddCashPayment: (personId: string, amount: number) => void;
   onClearTodayPerson: (personId: string) => void;
   onRequestReopenPeriod: () => void;
+  currentTheme: AppTheme;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null);
@@ -3005,18 +3298,25 @@ function LedgerWorkspace({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
-              Günlük Ürün Girişi · Kişi Listesi
-            </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Veri girişi yapmak istediğiniz kişinin üzerine tıklayın; ürünler ve nakit girişi satır altında açılır.
-            </p>
+      <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+        <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4 border-b px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute top-1 right-4 h-14 w-24 opacity-60" />
+          <div className="relative flex items-center gap-3.5">
+            <span className="theme-icon-badge flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-2xs" aria-hidden="true">
+              <BookOpenCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">
+                Günlük Ürün Girişi · Kişi Listesi
+              </h1>
+              <p className="mt-0.5 text-sm text-slate-500">
+                Veri girişi yapmak istediğiniz kişinin üzerine tıklayın; ürünler ve nakit girişi satır altında açılır.
+              </p>
+            </div>
           </div>
 
-          <div className="relative">
+          <div className="relative z-10">
             <Search
               className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
               aria-hidden="true"
@@ -3033,7 +3333,7 @@ function LedgerWorkspace({
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
+            <thead className="theme-thead border-b text-xs sm:text-sm text-slate-700">
               <tr>
                 <th className="w-14 px-5 py-3.5 font-bold">#</th>
                 <th className="px-5 py-3.5 font-bold">Ad Soyad</th>
@@ -3065,7 +3365,7 @@ function LedgerWorkspace({
                       <tr
                         onClick={() => handleToggleRow(person.id)}
                         className={`cursor-pointer transition-colors ${
-                          isExpanded ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                          isExpanded ? 'theme-row-expanded' : 'theme-row-hover'
                         }`}
                       >
                         <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
@@ -3115,7 +3415,7 @@ function LedgerWorkspace({
                       </tr>
 
                       {isExpanded && (
-                        <tr className="bg-slate-50/90">
+                        <tr className="theme-band">
                           <td colSpan={5} className="px-6 py-5">
                             {isRowLocked && (
                               <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
@@ -3184,41 +3484,77 @@ function LedgerWorkspace({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white shadow-xs sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Kayıtlı Kişi</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
-            {summary.totalPeople}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">
-            {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
-          </p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Kayıtlı Kişi</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <Users className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-slate-950 tabular-nums">
+              {summary.totalPeople}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
+            </p>
+          </div>
         </div>
 
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Bugün Oluşan Tüm Hesap</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-emerald-700 tabular-nums">
-            {formatCurrency(summary.totalTodayAmount)}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">Bugün girilen ürün ve nakit toplamı</p>
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Bugün Oluşan Tüm Hesap</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <Banknote className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-emerald-700 tabular-nums">
+              {formatCurrency(summary.totalTodayAmount)}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">Bugün girilen ürün ve nakit toplamı</p>
+          </div>
         </div>
 
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Tüm Dönem Hesap Toplamı</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
-            {formatCurrency(summary.totalGross)}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">
-            {period.label} (Devir + Ürünler) · Ödenen: {formatCurrency(summary.totalPaid)}
-          </p>
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Tüm Dönem Hesap Toplamı</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <Wallet className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-slate-950 tabular-nums">
+              {formatCurrency(summary.totalGross)}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              {period.label} (Devir + Ürünler) · Ödenen: {formatCurrency(summary.totalPaid)}
+            </p>
+          </div>
         </div>
 
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Bekleyen Ödemelerin Tamamı</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-red-700 tabular-nums">
-            {formatCurrency(summary.totalPending)}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">Tahsil edilmeyi bekleyen toplam bakiye</p>
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Bekleyen Ödemelerin Tamamı</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <AlertCircle className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-red-700 tabular-nums">
+              {formatCurrency(summary.totalPending)}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">Tahsil edilmeyi bekleyen toplam bakiye</p>
+          </div>
         </div>
       </div>
     </div>
@@ -3232,13 +3568,17 @@ function AccountsView({
   people,
   onUpdatePaidAmount,
   onTogglePersonClosed,
+  onMarkWhatsAppSent,
   onRequestReopenPeriod,
+  currentTheme,
 }: {
   period: Period;
   people: Person[];
   onUpdatePaidAmount: (personId: string, paidAmount: number) => void;
   onTogglePersonClosed: (personId: string) => void;
+  onMarkWhatsAppSent: (personId: string) => void;
   onRequestReopenPeriod: () => void;
+  currentTheme: AppTheme;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<AccountFilterMode>('all');
@@ -3317,18 +3657,25 @@ function AccountsView({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
-              {period.label} — Hesaplar ve Ödeme Takibi
-            </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Toplam dönemlik borçları görüntüleyin, ödenen tutarları girip kalan bakiyeyi otomatik düşürün ve WhatsApp Web ile bildirim gönderin.
-            </p>
+      <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+        <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4 border-b px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute top-1 right-4 h-14 w-24 opacity-60" />
+          <div className="relative flex items-center gap-3.5">
+            <span className="theme-icon-badge flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-2xs" aria-hidden="true">
+              <Wallet className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">
+                {period.label} — Hesaplar ve Ödeme Takibi
+              </h1>
+              <p className="mt-0.5 text-sm text-slate-500">
+                Toplam dönemlik borçları görüntüleyin, ödenen tutarları girip kalan bakiyeyi otomatik düşürün ve doğrudan WhatsApp uygulaması ile bildirim gönderin.
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative z-10 flex flex-wrap items-center gap-2.5">
             <div className="relative">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
@@ -3343,7 +3690,7 @@ function AccountsView({
               />
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <div className="theme-band flex items-center gap-1 rounded-lg border p-1">
               {(
                 [
                   { id: 'all', label: 'Tümü' },
@@ -3358,7 +3705,7 @@ function AccountsView({
                   onClick={() => setFilterMode(tab.id)}
                   className={`rounded-md px-3 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors ${
                     filterMode === tab.id
-                      ? 'bg-white text-slate-900 shadow-xs'
+                      ? 'theme-accent-btn shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -3371,7 +3718,7 @@ function AccountsView({
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
+            <thead className="theme-thead border-b text-xs sm:text-sm text-slate-700">
               <tr>
                 <th className="w-14 px-5 py-3.5 font-bold">#</th>
                 <th className="min-w-[200px] px-5 py-3.5 font-bold">Ad Soyad</th>
@@ -3396,7 +3743,7 @@ function AccountsView({
                   const waUrl = buildWhatsAppUrl(person.phone, totals.remaining);
 
                   return (
-                    <tr key={person.id} className="hover:bg-slate-50">
+                    <tr key={person.id} className="theme-row-hover">
                       <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
                         {person.orderNo}
                       </td>
@@ -3461,18 +3808,38 @@ function AccountsView({
                         {formatCurrency(totals.remaining)}
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
                           {waUrl ? (
-                            <a
-                              href={waUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={`WhatsApp Web ile gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
-                            >
-                              <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                              <span>WhatsApp Gönder</span>
-                            </a>
+                            account?.whatsappSentAt ? (
+                              <>
+                                <span
+                                  title={`Gönderim zamanı: ${formatDateTime(account.whatsappSentAt)}`}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-800 whitespace-nowrap"
+                                >
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                                  <span>WhatsApp Mesajı Gönderildi</span>
+                                </span>
+                                <a
+                                  href={waUrl}
+                                  onClick={() => onMarkWhatsAppSent(person.id)}
+                                  title={`WhatsApp uygulamasıyla tekrar gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Tekrar Gönder</span>
+                                </a>
+                              </>
+                            ) : (
+                              <a
+                                href={waUrl}
+                                onClick={() => onMarkWhatsAppSent(person.id)}
+                                title={`WhatsApp uygulaması ile doğrudan gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
+                              >
+                                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                                <span>WhatsApp Gönder</span>
+                              </a>
+                            )
                           ) : (
                             <button
                               type="button"
@@ -3519,39 +3886,75 @@ function AccountsView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white shadow-xs sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Kayıtlı Kişi</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
-            {summary.totalPeople}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">
-            {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
-          </p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Kayıtlı Kişi</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <Users className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-slate-950 tabular-nums">
+              {summary.totalPeople}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              {summary.totalPeople - summary.closedCount} açık · {summary.closedCount} kapalı hesap
+            </p>
+          </div>
         </div>
 
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Toplam Dönemlik Borç</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-slate-950 tabular-nums">
-            {formatCurrency(summary.totalGross)}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">{period.label} dönemi toplamı</p>
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Toplam Dönemlik Borç</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <Wallet className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-slate-950 tabular-nums">
+              {formatCurrency(summary.totalGross)}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">{period.label} dönemi toplamı</p>
+          </div>
         </div>
 
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Toplam Ödenen</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-emerald-700 tabular-nums">
-            {formatCurrency(summary.totalPaid)}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">Tahsil edilen tutar</p>
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Toplam Ödenen</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <Banknote className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-emerald-700 tabular-nums">
+              {formatCurrency(summary.totalPaid)}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">Tahsil edilen tutar</p>
+          </div>
         </div>
 
-        <div className="px-6 py-5">
-          <p className="text-sm font-semibold text-slate-500">Toplam Kalan Bakiye</p>
-          <p className="mt-1.5 font-mono text-3xl font-bold text-red-700 tabular-nums">
-            {formatCurrency(summary.totalRemaining)}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">Bekleyen toplam alacak</p>
+        <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+          <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute right-2 bottom-1 h-12 w-20 opacity-50" />
+          <div className="relative px-5 py-4.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-600">Toplam Kalan Bakiye</p>
+              <span className="theme-icon-badge flex h-8 w-8 items-center justify-center rounded-lg border" aria-hidden="true">
+                <AlertCircle className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-3xl font-bold text-red-700 tabular-nums">
+              {formatCurrency(summary.totalRemaining)}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">Bekleyen toplam alacak</p>
+          </div>
         </div>
       </div>
     </div>
@@ -3563,11 +3966,13 @@ function PeopleManager({
   onAddPerson,
   onUpdatePerson,
   onRequestRemovePerson,
+  currentTheme,
 }: {
   people: Person[];
   onAddPerson: (name: string, phone: string) => void;
   onUpdatePerson: (personId: string, patch: { name?: string; phone?: string }) => void;
   onRequestRemovePerson: (person: Person) => void;
+  currentTheme: AppTheme;
 }) {
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
@@ -3595,58 +4000,67 @@ function PeopleManager({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">
-            Kişi ve Telefon Yönetimi
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Toplam {people.length} kişi kayıtlı. Bu ekrandan yalnızca kişi ekleyip çıkarabilir, isim ve telefon numaralarını düzenleyebilirsiniz.
-          </p>
+      <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+        <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+        <ThemeBlockOrnament motif={currentTheme.motif} className="absolute top-2 right-4 h-14 w-24 opacity-55" />
+        <div className="relative flex flex-wrap items-end justify-between gap-4 p-6">
+          <div className="flex items-center gap-3.5">
+            <span className="theme-icon-badge flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-2xs" aria-hidden="true">
+              <Users className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-lg font-bold text-slate-900">
+                Kişi ve Telefon Yönetimi
+              </h1>
+              <p className="mt-1 text-sm text-slate-500">
+                Toplam {people.length} kişi kayıtlı. Bu ekrandan yalnızca kişi ekleyip çıkarabilir, isim ve telefon numaralarını düzenleyebilirsiniz.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="relative z-10 flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor="new-person-name" className="block text-xs font-medium text-slate-600">
+                Ad Soyad
+              </label>
+              <input
+                id="new-person-name"
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Örn: Ahmet Yılmaz"
+                className="mt-1 w-52 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="new-person-phone" className="block text-xs font-medium text-slate-600">
+                Telefon Numarası
+              </label>
+              <input
+                id="new-person-phone"
+                type="tel"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="05XX XXX XX XX"
+                className="mt-1 w-44 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="theme-accent-btn inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-all"
+            >
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              <span>Kişi Ekle</span>
+            </button>
+          </form>
         </div>
-
-        <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="new-person-name" className="block text-xs font-medium text-slate-600">
-              Ad Soyad
-            </label>
-            <input
-              id="new-person-name"
-              type="text"
-              required
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Örn: Ahmet Yılmaz"
-              className="mt-1 w-52 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="new-person-phone" className="block text-xs font-medium text-slate-600">
-              Telefon Numarası
-            </label>
-            <input
-              id="new-person-phone"
-              type="tel"
-              value={newPhone}
-              onChange={(e) => setNewPhone(e.target.value)}
-              placeholder="05XX XXX XX XX"
-              className="mt-1 w-44 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800"
-          >
-            <UserPlus className="h-4 w-4" aria-hidden="true" />
-            <span>Kişi Ekle</span>
-          </button>
-        </form>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+      <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
           <h2 className="text-base font-bold text-slate-900">
             Kayıtlı Kişiler ({filteredPeople.length})
           </h2>
@@ -3668,7 +4082,7 @@ function PeopleManager({
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
+            <thead className="theme-thead border-b text-xs sm:text-sm text-slate-700">
               <tr>
                 <th className="w-16 px-5 py-3.5 font-bold">Sıra</th>
                 <th className="min-w-[240px] px-5 py-3.5 font-bold">Ad Soyad</th>
@@ -3678,7 +4092,7 @@ function PeopleManager({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredPeople.map((person) => (
-                <tr key={person.id} className="hover:bg-slate-50">
+                <tr key={person.id} className="theme-row-hover">
                   <td className="px-5 py-3 font-mono text-sm text-slate-500 tabular-nums">
                     {person.orderNo}
                   </td>
@@ -3762,12 +4176,12 @@ function PriceUpdateControl({
       <button
         type="submit"
         disabled={!hasChanged}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition-colors ${
+        className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition-all ${
           justUpdated
-            ? 'bg-emerald-700 text-white'
+            ? 'border-emerald-700 bg-emerald-700 text-white'
             : hasChanged
-              ? 'bg-slate-900 text-white hover:bg-slate-800'
-              : 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
+              ? 'theme-accent-btn'
+              : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
         }`}
       >
         {justUpdated ? (
@@ -3791,11 +4205,13 @@ function ProductsManager({
   onAddProduct,
   onUpdateProduct,
   onRequestRemoveProduct,
+  currentTheme,
 }: {
   products: Product[];
   onAddProduct: (name: string, price: number, unit: string) => void;
   onUpdateProduct: (productId: string, patch: { name?: string; price?: number; unit?: string }) => void;
   onRequestRemoveProduct: (product: Product) => void;
+  currentTheme: AppTheme;
 }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
@@ -3814,75 +4230,84 @@ function ProductsManager({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="max-w-xl">
-          <h1 className="text-xl font-bold text-slate-900">
-            Ana Menü · Ürün ve Fiyat Yönetimi
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Burada eklediğiniz, çıkardığınız veya fiyatını güncellediğiniz tüm ürünler tüm kişilerde aynı şekilde görünür. Fiyat güncelleme veya ürün silme işlemleri yalnızca o andan sonraki yeni kayıt girişlerine uygulanır; önceki kayıtlardaki ürün adedi, birim fiyat ve tutarlar hiçbir şekilde değiştirilmez.
-          </p>
+      <div className="theme-card relative overflow-hidden rounded-xl border shadow-xs">
+        <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+        <ThemeBlockOrnament motif={currentTheme.motif} className="absolute top-2 right-4 h-14 w-24 opacity-55" />
+        <div className="relative flex flex-wrap items-end justify-between gap-4 p-6">
+          <div className="flex max-w-xl items-start gap-3.5">
+            <span className="theme-icon-badge mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-2xs" aria-hidden="true">
+              <Tags className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">
+                Ana Menü · Ürün ve Fiyat Yönetimi
+              </h1>
+              <p className="mt-1 text-sm text-slate-500">
+                Burada eklediğiniz, çıkardığınız veya fiyatını güncellediğiniz tüm ürünler tüm kişilerde aynı şekilde görünür. Fiyat güncelleme veya ürün silme işlemleri yalnızca o andan sonraki yeni kayıt girişlerine uygulanır; önceki kayıtlardaki ürün adedi, birim fiyat ve tutarlar hiçbir şekilde değiştirilmez.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="relative z-10 flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor="new-product-name" className="block text-sm font-semibold text-slate-700">
+                Ürün Adı
+              </label>
+              <input
+                id="new-product-name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Örn: Sandviç"
+                className="mt-1 w-48 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="new-product-unit" className="block text-sm font-semibold text-slate-700">
+                Birim
+              </label>
+              <input
+                id="new-product-unit"
+                type="text"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                placeholder="Adet"
+                className="mt-1 w-28 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="new-product-price" className="block text-sm font-semibold text-slate-700">
+                Birim Fiyat (TL)
+              </label>
+              <input
+                id="new-product-price"
+                type="number"
+                min="0"
+                step="0.5"
+                required
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="0.00"
+                className="mt-1 w-32 rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="theme-accent-btn inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-all"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Ürün Ekle</span>
+            </button>
+          </form>
         </div>
-
-        <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="new-product-name" className="block text-sm font-semibold text-slate-700">
-              Ürün Adı
-            </label>
-            <input
-              id="new-product-name"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Örn: Sandviç"
-              className="mt-1 w-48 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="new-product-unit" className="block text-sm font-semibold text-slate-700">
-              Birim
-            </label>
-            <input
-              id="new-product-unit"
-              type="text"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              placeholder="Adet"
-              className="mt-1 w-28 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="new-product-price" className="block text-sm font-semibold text-slate-700">
-              Birim Fiyat (TL)
-            </label>
-            <input
-              id="new-product-price"
-              type="number"
-              min="0"
-              step="0.5"
-              required
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              placeholder="0.00"
-              className="mt-1 w-32 rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Ürün Ekle</span>
-          </button>
-        </form>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="border-b border-slate-200 px-6 py-4">
+      <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+        <div className="border-b px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
           <h2 className="text-base font-bold text-slate-900">
             Tüm Kişilerde Ortak Ürün Kalemleri ({products.length} Kalem)
           </h2>
@@ -3890,7 +4315,7 @@ function ProductsManager({
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
+            <thead className="theme-thead border-b text-xs sm:text-sm text-slate-700">
               <tr>
                 <th className="w-14 px-5 py-3.5 font-bold">#</th>
                 <th className="min-w-[220px] px-5 py-3.5 font-bold">Ürün Adı</th>
@@ -3902,7 +4327,7 @@ function ProductsManager({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {products.map((product, index) => (
-                <tr key={product.id} className="hover:bg-slate-50">
+                <tr key={product.id} className="theme-row-hover">
                   <td className="px-5 py-3 font-mono text-sm text-slate-500 tabular-nums">
                     {index + 1}
                   </td>
@@ -4033,12 +4458,14 @@ function HistoryView({
   people,
   onSelectPeriod,
   onRequestReopenPeriod,
+  currentTheme,
 }: {
   periods: Period[];
   period: Period;
   people: Person[];
   onSelectPeriod: (periodId: string) => void;
   onRequestReopenPeriod: () => void;
+  currentTheme: AppTheme;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null);
@@ -4064,20 +4491,27 @@ function HistoryView({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-6 py-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
-              {period.label} — İşlem Geçmişi
-            </h1>
-            <p className="mt-0.5 text-sm text-slate-500">
-              {isPeriodClosed
-                ? `${period.label} önceki dönemine ait geçmiş kayıtlar görüntülenmektedir (salt okunur).`
-                : `Yalnızca veri girişine açık olan ${period.label} döneminin günleri listelenmektedir; önceki dönemler için dönem seçebilirsiniz.`}
-            </p>
+      <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+        <div className="theme-top-accent h-1 w-full" aria-hidden="true" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4 border-b px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
+          <ThemeBlockOrnament motif={currentTheme.motif} className="absolute top-1 right-4 h-14 w-24 opacity-60" />
+          <div className="relative flex items-center gap-3.5">
+            <span className="theme-icon-badge flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-2xs" aria-hidden="true">
+              <History className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">
+                {period.label} — İşlem Geçmişi
+              </h1>
+              <p className="mt-0.5 text-sm text-slate-500">
+                {isPeriodClosed
+                  ? `${period.label} önceki dönemine ait geçmiş kayıtlar görüntülenmektedir (salt okunur).`
+                  : `Yalnızca veri girişine açık olan ${period.label} döneminin günleri listelenmektedir; önceki dönemler için dönem seçebilirsiniz.`}
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative z-10 flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2">
               <label
                 htmlFor="history-period-select"
@@ -4140,7 +4574,7 @@ function HistoryView({
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-700">
+            <thead className="theme-thead border-b text-xs sm:text-sm text-slate-700">
               <tr>
                 <th className="w-14 px-5 py-3.5 font-bold">#</th>
                 <th className="px-5 py-3.5 font-bold">Ad Soyad</th>
@@ -4167,7 +4601,7 @@ function HistoryView({
                       <tr
                         onClick={() => handleTogglePerson(person.id)}
                         className={`cursor-pointer transition-colors ${
-                          isExpanded ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                          isExpanded ? 'theme-row-expanded' : 'theme-row-hover'
                         }`}
                       >
                         <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
@@ -4198,7 +4632,7 @@ function HistoryView({
                       </tr>
 
                       {isExpanded && (
-                        <tr className="bg-slate-50/90">
+                        <tr className="theme-band">
                           <td colSpan={4} className="px-6 py-4">
                             {dailyRows.length === 0 ? (
                               <p className="text-sm text-slate-500">
@@ -5414,6 +5848,33 @@ export default function App() {
     );
   };
 
+  const handleMarkWhatsAppSent = (personId: string) => {
+    const sentAt = new Date().toISOString();
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            periods: prev.periods.map((period) => {
+              if (period.id !== prev.activePeriodId) {
+                return period;
+              }
+              const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+              return {
+                ...period,
+                accounts: {
+                  ...period.accounts,
+                  [personId]: {
+                    ...existing,
+                    whatsappSentAt: sentAt,
+                  },
+                },
+              };
+            }),
+          }
+        : prev
+    );
+  };
+
   const createNextPeriodFrom = (
     closedPeriod: Period,
     people: Person[],
@@ -5731,7 +6192,15 @@ export default function App() {
         '--theme-pattern-size': currentTheme.patternSize,
         '--theme-header-bg': currentTheme.headerBg,
         '--theme-header-pattern': currentTheme.headerPattern,
+        '--theme-font-sans': currentTheme.fontFamily,
+        '--theme-surface': currentTheme.surfaceHex,
+        '--theme-surface-alt': currentTheme.surfaceAltHex,
+        '--theme-card-border': currentTheme.cardBorderHex,
         '--theme-accent': currentTheme.accentHex,
+        '--theme-accent-soft': currentTheme.accentSoftHex,
+        '--theme-accent-border': currentTheme.accentBorderHex,
+        '--theme-accent-text': currentTheme.accentTextHex,
+        '--theme-logo-ring': currentTheme.logoRing,
       }) as CSSProperties,
     [currentTheme]
   );
@@ -5749,7 +6218,7 @@ export default function App() {
   }
 
   return (
-    <div style={themeVars} className="theme-canvas-surface min-h-screen text-slate-900">
+    <div style={themeVars} className="theme-canvas-surface flex min-h-screen flex-col text-slate-900">
       <div className="sticky top-0 z-40">
         <AnimatePresence>
           {backupSuccessBanner && (
@@ -5897,7 +6366,7 @@ export default function App() {
         </div>
       )}
 
-      <main>
+      <main className="flex-1">
         {activeTab === 'ledger' && (
           <LedgerWorkspace
             key={`ledger-${ledgerResetKey}`}
@@ -5917,6 +6386,7 @@ export default function App() {
                 periodLabel: activePeriod.label,
               })
             }
+            currentTheme={currentTheme}
           />
         )}
 
@@ -5926,6 +6396,7 @@ export default function App() {
             people={appState.people}
             onUpdatePaidAmount={handleUpdatePaidAmount}
             onTogglePersonClosed={handleTogglePersonClosed}
+            onMarkWhatsAppSent={handleMarkWhatsAppSent}
             onRequestReopenPeriod={() =>
               setPendingModal({
                 type: 'reopen-period',
@@ -5933,6 +6404,7 @@ export default function App() {
                 periodLabel: activePeriod.label,
               })
             }
+            currentTheme={currentTheme}
           />
         )}
 
@@ -5944,6 +6416,7 @@ export default function App() {
             onRequestRemovePerson={(person) =>
               setPendingModal({ type: 'remove-person', person })
             }
+            currentTheme={currentTheme}
           />
         )}
 
@@ -5955,6 +6428,7 @@ export default function App() {
             onRequestRemoveProduct={(product) =>
               setPendingModal({ type: 'remove-product', product })
             }
+            currentTheme={currentTheme}
           />
         )}
 
@@ -5971,9 +6445,45 @@ export default function App() {
                 periodLabel: activePeriod.label,
               })
             }
+            currentTheme={currentTheme}
           />
         )}
       </main>
+
+      <footer className="theme-footer-surface mt-10 border-t-2 text-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-5">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border"
+              style={{
+                backgroundColor: currentTheme.logoBg,
+                borderColor: currentTheme.logoRing,
+              }}
+            >
+              <img
+                src={APP_LOGO_PATH}
+                alt="Esnaf Defteri"
+                style={{ filter: currentTheme.logoFilter }}
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-white">Esnaf Defteri</p>
+              <p className="text-xs text-white/75">
+                Günlük Ürün Takibi ve Cari Hesap Yönetimi
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs text-white/80">
+            <span>Aktif Dönem: {activePeriod.label}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">{appState.people.length} kişi</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">{appState.products.length} ürün</span>
+          </div>
+        </div>
+      </footer>
 
       <ConfirmModal
         isOpen={pendingModal?.type === 'close-period'}

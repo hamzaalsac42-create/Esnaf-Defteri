@@ -34,6 +34,7 @@
 }
 
 .theme-canvas-surface {
+  font-family: var(--theme-font-sans, var(--font-sans));
   background-color: var(--theme-bg, #f4f6fa);
   background-image: var(--theme-pattern, none);
   background-size: var(--theme-pattern-size, 24px 24px);
@@ -43,6 +44,71 @@
   background-color: var(--theme-header-bg, #0b1528);
   background-image: var(--theme-header-pattern, none);
   background-size: var(--theme-pattern-size, 24px 24px);
+}
+
+.theme-card {
+  background-color: var(--theme-surface, #ffffff);
+  border-color: var(--theme-card-border, #e2e8f0);
+}
+
+.theme-band {
+  background-color: var(--theme-surface-alt, #f8fafc);
+  border-color: var(--theme-card-border, #e2e8f0);
+}
+
+.theme-thead {
+  background-color: var(--theme-surface-alt, #f8fafc);
+  border-color: var(--theme-card-border, #e2e8f0);
+}
+
+.theme-top-accent {
+  background: linear-gradient(
+    90deg,
+    var(--theme-header-bg, #0b1528) 0%,
+    var(--theme-accent, #b48618) 55%,
+    var(--theme-logo-ring, #d4af37) 100%
+  );
+}
+
+.theme-accent-btn {
+  background-color: var(--theme-accent, #0f172a);
+  border-color: var(--theme-accent, #0f172a);
+  color: #ffffff;
+}
+
+.theme-accent-btn:hover:not(:disabled) {
+  filter: brightness(1.09);
+}
+
+.theme-accent-soft {
+  background-color: var(--theme-accent-soft, #fef9e7);
+  border-color: var(--theme-accent-border, #e6ca7a);
+  color: var(--theme-accent-text, #785609);
+}
+
+.theme-accent-soft:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.theme-icon-badge {
+  background-color: var(--theme-accent-soft, #fef9e7);
+  border-color: var(--theme-accent-border, #e6ca7a);
+  color: var(--theme-accent-text, #785609);
+}
+
+.theme-row-expanded {
+  background-color: var(--theme-accent-soft, #fef9e7);
+}
+
+.theme-row-hover:hover {
+  background-color: var(--theme-surface-alt, #f8fafc);
+}
+
+.theme-footer-surface {
+  background-color: var(--theme-header-bg, #0b1528);
+  background-image: var(--theme-header-pattern, none);
+  background-size: var(--theme-pattern-size, 24px 24px);
+  border-color: var(--theme-logo-ring, #d4af37);
 }
 
 @keyframes alertFlash {
