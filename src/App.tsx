@@ -57,6 +57,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 
 // ============================================================================
@@ -128,6 +129,7 @@ export interface AppState {
   rosterVersion?: number;
   catalogVersion?: number;
   authorizedEmails?: string[];
+  lastWhatsAppSentByPerson?: Record<string, string>;
 }
 
 export type ActiveTab = 'ledger' | 'accounts' | 'people' | 'products' | 'history';
@@ -373,6 +375,7 @@ function createInitialState(): AppState {
     rosterVersion: CURRENT_ROSTER_VERSION,
     catalogVersion: CURRENT_CATALOG_VERSION,
     authorizedEmails: [PRIMARY_OWNER_EMAIL],
+    lastWhatsAppSentByPerson: {},
   };
 }
 
@@ -1020,6 +1023,10 @@ function normalizeAndMigrateState(parsed: AppState): {
   const nextPeople = needsRosterMigration ? createInitialPeople() : parsed.people;
   const nextProducts = needsCatalogMigration ? [...INITIAL_PRODUCTS] : parsed.products;
 
+  const nextLastWhatsAppByPerson: Record<string, string> = {
+    ...(parsed.lastWhatsAppSentByPerson ?? {}),
+  };
+
   let activePeriodId = parsed.activePeriodId;
   const migratedPeriods = parsed.periods.map((period) => {
     let updatedPeriod = period;
@@ -1045,9 +1052,18 @@ function normalizeAndMigrateState(parsed: AppState): {
 
     const sanitizedAccounts: Record<string, PersonPeriodAccount> = {};
     for (const [personId, acc] of Object.entries(updatedPeriod.accounts ?? {})) {
-      const { whatsappSentAt: _ignoredWa, ...cleanAcc } = acc as PersonPeriodAccount & {
+      const { whatsappSentAt: legacyWaSentAt, ...cleanAcc } = acc as PersonPeriodAccount & {
         whatsappSentAt?: string;
       };
+      if (legacyWaSentAt) {
+        const existingTs = nextLastWhatsAppByPerson[personId];
+        if (
+          !existingTs ||
+          new Date(legacyWaSentAt).getTime() > new Date(existingTs).getTime()
+        ) {
+          nextLastWhatsAppByPerson[personId] = legacyWaSentAt;
+        }
+      }
       sanitizedAccounts[personId] = cleanAcc;
     }
 
@@ -1089,6 +1105,7 @@ function normalizeAndMigrateState(parsed: AppState): {
     rosterVersion: CURRENT_ROSTER_VERSION,
     catalogVersion: CURRENT_CATALOG_VERSION,
     authorizedEmails,
+    lastWhatsAppSentByPerson: nextLastWhatsAppByPerson,
   };
 
   return {
@@ -1136,6 +1153,7 @@ function getBusinessDataSignature(state: AppState): string {
     periods: state.periods,
     activePeriodId: state.activePeriodId,
     authorizedEmails: state.authorizedEmails ?? [],
+    lastWhatsAppSentByPerson: state.lastWhatsAppSentByPerson ?? {},
   });
 }
 
@@ -1250,6 +1268,245 @@ function exportPeriodToExcel(period: Period, people: Person[], activeProducts: P
   XLSX.utils.book_append_sheet(workbook, productSheet, 'Ürün Fiyatları');
 
   XLSX.writeFile(workbook, `esnaf-defteri-${period.id}.xlsx`);
+}
+
+async function fetchLogoAsBase64(): Promise<string | null> {
+  try {
+    const response = await fetch(APP_LOGO_PATH);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function exportDailyListToExcel(period: Period, people: Person[]): Promise<void> {
+  const now = new Date();
+  const printDateStr = new Intl.DateTimeFormat('tr-TR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(now);
+  const dateStamp = getLocalDateKey(now);
+
+  const ExcelModule = ExcelJS as unknown as {
+    Workbook?: typeof ExcelJS.Workbook;
+    default?: { Workbook?: typeof ExcelJS.Workbook };
+  };
+  const WorkbookCtor = ExcelModule.Workbook ?? ExcelModule.default?.Workbook ?? ExcelJS.Workbook;
+  const workbook = new WorkbookCtor();
+  workbook.creator = 'Esnaf Defteri';
+  workbook.created = now;
+
+  const sheet = workbook.addWorksheet('Günlük Liste', {
+    views: [{ showGridLines: true }],
+    pageSetup: {
+      paperSize: 9,
+      orientation: 'portrait',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 1,
+      horizontalCentered: true,
+      verticalCentered: false,
+      margins: {
+        left: 0.25,
+        right: 0.25,
+        top: 0.25,
+        bottom: 0.25,
+        header: 0.1,
+        footer: 0.1,
+      },
+    },
+  });
+
+  sheet.columns = [
+    { key: 'orderNo', width: 5.5 },
+    { key: 'name', width: 26 },
+    { key: 'notes', width: 62 },
+  ];
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF64748B' } },
+    bottom: { style: 'thin', color: { argb: 'FF64748B' } },
+    left: { style: 'thin', color: { argb: 'FF64748B' } },
+    right: { style: 'thin', color: { argb: 'FF64748B' } },
+  };
+
+  sheet.mergeCells('A1:A2');
+  sheet.mergeCells('B1:C1');
+  sheet.mergeCells('B2:C2');
+
+  const row1 = sheet.getRow(1);
+  row1.height = 21;
+  const row2 = sheet.getRow(2);
+  row2.height = 19;
+
+  const logoCell = sheet.getCell('A1');
+  logoCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF0B1528' },
+  };
+  logoCell.border = {
+    top: { style: 'medium', color: { argb: 'FF0B1528' } },
+    left: { style: 'medium', color: { argb: 'FF0B1528' } },
+    bottom: { style: 'medium', color: { argb: 'FFD4AF37' } },
+    right: { style: 'thin', color: { argb: 'FFD4AF37' } },
+  };
+
+  const titleCell = sheet.getCell('B1');
+  titleCell.value = 'ESNAF DEFTERİ · GÜNLÜK LİSTE';
+  titleCell.font = {
+    name: 'Calibri',
+    size: 12,
+    bold: true,
+    color: { argb: 'FFFFFFFF' },
+  };
+  titleCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF0B1528' },
+  };
+  titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  titleCell.border = {
+    top: { style: 'medium', color: { argb: 'FF0B1528' } },
+    right: { style: 'medium', color: { argb: 'FF0B1528' } },
+  };
+
+  const subTitleCell = sheet.getCell('B2');
+  subTitleCell.value = `Dönem: ${period.label}   |   Tarih: ${printDateStr}`;
+  subTitleCell.font = {
+    name: 'Calibri',
+    size: 10.5,
+    bold: true,
+    color: { argb: 'FF0B1528' },
+  };
+  subTitleCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFF6F2E5' },
+  };
+  subTitleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  subTitleCell.border = {
+    bottom: { style: 'medium', color: { argb: 'FFD4AF37' } },
+    right: { style: 'medium', color: { argb: 'FF0B1528' } },
+  };
+
+  const logoBase64 = await fetchLogoAsBase64();
+  if (logoBase64) {
+    const logoId = workbook.addImage({
+      base64: logoBase64,
+      extension: 'png',
+    });
+    sheet.addImage(logoId, {
+      tl: { col: 0.14, row: 0.1 },
+      ext: { width: 34, height: 34 },
+    });
+  }
+
+  const headerRow = sheet.getRow(3);
+  headerRow.height = 19;
+  const headers = ['#', 'Ad Soyad', 'Alınan Ürünler / Elle Not'];
+  headers.forEach((text, index) => {
+    const cell = headerRow.getCell(index + 1);
+    cell.value = text;
+    cell.font = {
+      name: 'Calibri',
+      size: 10,
+      bold: true,
+      color: { argb: 'FF0F172A' },
+    };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE2E8F0' },
+    };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: index === 0 ? 'center' : 'left',
+      indent: index === 0 ? 0 : 1,
+    };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF334155' } },
+      bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
+      left: { style: 'thin', color: { argb: 'FF334155' } },
+      right: { style: 'thin', color: { argb: 'FF334155' } },
+    };
+  });
+
+  const sortedPeople = [...people].sort((a, b) => a.orderNo - b.orderNo);
+  const extraBlankRows = 4;
+  const totalDataRows = sortedPeople.length + extraBlankRows;
+  const targetRowHeight = Math.max(
+    15.5,
+    Math.min(26, Math.floor(820 / Math.max(1, totalDataRows)))
+  );
+
+  sortedPeople.forEach((person, idx) => {
+    const row = sheet.addRow([person.orderNo, person.name, '']);
+    row.height = targetRowHeight;
+    const isAlt = idx % 2 === 1;
+
+    for (let col = 1; col <= 3; col += 1) {
+      const cell = row.getCell(col);
+      cell.font = {
+        name: 'Calibri',
+        size: 10,
+        bold: col === 2,
+        color: { argb: col === 1 ? 'FF475569' : 'FF0F172A' },
+      };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: col === 1 ? 'center' : 'left',
+        indent: col === 2 ? 1 : 0,
+      };
+      cell.border = thinBorder;
+      if (isAlt) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFF8FAFC' },
+        };
+      }
+    }
+  });
+
+  for (let i = 0; i < extraBlankRows; i += 1) {
+    const row = sheet.addRow(['', '', '']);
+    row.height = targetRowHeight;
+    const isAlt = (sortedPeople.length + i) % 2 === 1;
+    for (let col = 1; col <= 3; col += 1) {
+      const cell = row.getCell(col);
+      cell.border = thinBorder;
+      if (isAlt) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFF8FAFC' },
+        };
+      }
+    }
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `esnaf-defteri-gunluk-liste-${dateStamp}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 // ============================================================================
@@ -2502,6 +2759,8 @@ function TopBar({
   activeTab,
   onSelectTab,
   onManualSave,
+  onExportDailyList,
+  isExportingDailyList,
   justSaved,
   currentTheme,
   onSelectTheme,
@@ -2509,6 +2768,8 @@ function TopBar({
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   onManualSave: () => void;
+  onExportDailyList: () => void;
+  isExportingDailyList: boolean;
   justSaved: boolean;
   currentTheme: AppTheme;
   onSelectTheme: (themeId: string) => void;
@@ -2541,7 +2802,7 @@ function TopBar({
       className="theme-header-surface border-b text-white shadow-sm"
       style={{ borderBottomColor: currentTheme.headerBorder }}
     >
-      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-6 px-6 py-3">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:gap-4">
         <div ref={pickerRef} className="relative flex items-center gap-3.5 shrink-0">
           <button
             type="button"
@@ -2726,7 +2987,7 @@ function TopBar({
           })}
         </nav>
 
-        <div className="shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onManualSave}
@@ -2737,12 +2998,23 @@ function TopBar({
                   }
                 : undefined
             }
-            className={`inline-flex items-center gap-2 rounded-xl border border-white/15 px-5 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+            className={`inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
               justSaved ? 'bg-emerald-600' : ''
             }`}
           >
             <Save className="h-4 w-4" aria-hidden="true" />
             <span>{justSaved ? 'Yedeklendi' : 'Şimdi Kaydet'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportDailyList}
+            disabled={isExportingDailyList}
+            title="A4 tek sayfaya sığan, sağ tarafı elle yazmaya uygun günlük kişi listesi (Excel) indir"
+            className="inline-flex items-center gap-2 rounded-xl border border-emerald-300/40 bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all hover:bg-emerald-500 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            <span>{isExportingDailyList ? 'Hazırlanıyor...' : 'Günlük Liste'}</span>
           </button>
         </div>
       </div>
@@ -3146,45 +3418,43 @@ function ProductEntryCard({
             }
           : undefined
       }
-      className="theme-card flex h-full flex-col justify-between overflow-hidden rounded-xl border p-4 transition-all"
+      className="theme-card flex h-full flex-col justify-between overflow-hidden rounded-lg border p-2.5 transition-all"
     >
       <div>
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <ProductIconBadge productName={product.name} size="md" />
-            <div className="min-w-0">
-              <div className="truncate text-sm font-bold text-slate-900" title={product.name}>
-                {product.name}
-              </div>
-              <div
-                style={{ color: 'var(--theme-accent-text, #065f46)' }}
-                className="font-mono text-sm font-bold tabular-nums"
-              >
-                {formatCurrency(product.price)}
-              </div>
+        <div className="flex items-center gap-2">
+          <ProductIconBadge productName={product.name} size="sm" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-bold leading-tight text-slate-900" title={product.name}>
+              {product.name}
+            </div>
+            <div
+              style={{ color: 'var(--theme-accent-text, #065f46)' }}
+              className="font-mono text-xs font-bold tabular-nums"
+            >
+              {formatCurrency(product.price)}
             </div>
           </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-2 text-xs font-medium text-slate-600">
+        <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] font-medium text-slate-600">
           <span>
-            Önceki: <span className="font-mono font-semibold text-slate-800 tabular-nums">{previousQty}</span>
+            Önc: <span className="font-mono font-semibold text-slate-800 tabular-nums">{previousQty}</span>
           </span>
           <span>
-            Toplam: <span className="font-mono font-bold text-slate-950 tabular-nums">{totalQty}</span> {product.unit}
+            Top: <span className="font-mono font-bold text-slate-950 tabular-nums">{totalQty}</span> {product.unit}
           </span>
         </div>
       </div>
 
-      <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+      <div className="mt-2 flex items-center justify-between gap-1 border-t border-slate-100 pt-2">
         <button
           type="button"
           disabled={isLocked || todayQty <= minTodayQty}
           onClick={() => handleStep(-1)}
           aria-label={`${product.name} 1 azalt`}
-          className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Minus className="h-4 w-4" />
+          <Minus className="h-3.5 w-3.5" />
         </button>
 
         <input
@@ -3211,7 +3481,7 @@ function ProductEntryCard({
             }
           }}
           aria-label={`${product.name} bugünkü adet`}
-          className="h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-2 text-center font-mono text-base font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+          className="h-7 w-full min-w-0 rounded-md border border-slate-300 bg-slate-50 px-1 text-center font-mono text-sm font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
         />
 
         <button
@@ -3219,9 +3489,9 @@ function ProductEntryCard({
           disabled={isLocked}
           onClick={() => handleStep(1)}
           aria-label={`${product.name} 1 artır`}
-          className="theme-accent-btn flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border transition-all disabled:cursor-not-allowed disabled:opacity-40"
+          className="theme-accent-btn flex h-7 w-8 shrink-0 items-center justify-center rounded-md border transition-all disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>
@@ -3260,12 +3530,12 @@ function CashEntryBar({
   };
 
   return (
-    <div className="theme-card mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border px-4 py-3.5 shadow-2xs">
-      <div className="flex items-center gap-3">
-        <ProductIconBadge productName="NAKİT" size="md" />
+    <div className="theme-card mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 shadow-2xs">
+      <div className="flex items-center gap-2.5">
+        <ProductIconBadge productName="NAKİT" size="sm" />
         <div>
-          <div className="text-sm font-bold text-slate-900">Nakit İşlemi Ekle</div>
-          <div className="text-xs text-slate-500">
+          <div className="text-xs font-bold text-slate-900">Nakit İşlemi Ekle</div>
+          <div className="text-[11px] text-slate-500">
             Ödenen: <span className="font-mono font-semibold text-emerald-700 tabular-nums">{formatCurrency(paidAmount)}</span>
             <span className="mx-1.5" aria-hidden="true">·</span>
             Kalan Bakiye: <span className={`font-mono font-bold tabular-nums ${remainingBalance > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{formatCurrency(remainingBalance)}</span>
@@ -3273,7 +3543,7 @@ function CashEntryBar({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
           <input
             type="number"
@@ -3290,7 +3560,7 @@ function CashEntryBar({
             }}
             placeholder="Nakit tutarı (TL)"
             aria-label={`${personName} nakit tutarı`}
-            className="h-10 w-44 rounded-lg border border-slate-300 bg-slate-50 px-3.5 text-right font-mono text-base font-bold text-slate-950 tabular-nums placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+            className="h-8 w-36 rounded-md border border-slate-300 bg-slate-50 px-2.5 text-right font-mono text-sm font-bold text-slate-950 tabular-nums placeholder:text-xs placeholder:font-normal placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
           />
         </div>
 
@@ -3298,9 +3568,9 @@ function CashEntryBar({
           type="button"
           disabled={isLocked || !isValidAmount}
           onClick={handleCharge}
-          className="theme-accent-btn inline-flex h-10 items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-400"
+          className="theme-accent-btn inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-400"
         >
-          <Banknote className="h-4 w-4" aria-hidden="true" />
+          <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Hesaba Nakit Ekle</span>
         </button>
 
@@ -3308,9 +3578,9 @@ function CashEntryBar({
           type="button"
           disabled={isLocked || !isValidAmount}
           onClick={handlePayment}
-          className="theme-accent-soft inline-flex h-10 items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+          className="theme-accent-soft inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
         >
-          <Plus className="h-4 w-4" aria-hidden="true" />
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Nakit Ödeme Al</span>
         </button>
       </div>
@@ -3541,9 +3811,9 @@ function LedgerWorkspace({
 
                       {isExpanded && (
                         <tr className="theme-band">
-                          <td colSpan={5} className="px-6 py-5">
+                          <td colSpan={5} className="px-4 py-3.5">
                             {isRowLocked && (
-                              <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
+                              <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
                                 <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
                                 <span>
                                   Bu hesap dönem için kapatılmıştır. Veri girişi salt okunur moddadır.
@@ -3551,7 +3821,7 @@ function LedgerWorkspace({
                               </div>
                             )}
 
-                            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
                               {displayProducts.map((product) => {
                                 const totalQty = account?.quantities[product.id] ?? 0;
                                 const todayQty = todayStats.todayQuantities[product.id] ?? 0;
@@ -3580,10 +3850,10 @@ function LedgerWorkspace({
                               onAddCashPayment={(amount) => onAddCashPayment(person.id, amount)}
                             />
 
-                            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3.5 text-sm">
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-xs">
                               <span className="text-slate-700">
                                 {person.name} · Bugünkü toplam:{' '}
-                                <span className="font-mono text-base font-bold text-slate-950 tabular-nums">
+                                <span className="font-mono text-sm font-bold text-slate-950 tabular-nums">
                                   {formatCurrency(todayStats.todayAmount)}
                                 </span>
                               </span>
@@ -3591,9 +3861,9 @@ function LedgerWorkspace({
                                 type="button"
                                 disabled={isRowLocked || !hasTodayActivity}
                                 onClick={() => onClearTodayPerson(person.id)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                                className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
                               >
-                                <Eraser className="h-4 w-4" aria-hidden="true" />
+                                <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Bugünü Temizle</span>
                               </button>
                             </div>
@@ -3692,6 +3962,7 @@ function AccountsView({
   period,
   people,
   whatsappSentMap,
+  lastWhatsAppSentByPerson,
   onUpdatePaidAmount,
   onTogglePersonClosed,
   onMarkWhatsAppSent,
@@ -3701,6 +3972,7 @@ function AccountsView({
   period: Period;
   people: Person[];
   whatsappSentMap: Record<string, string>;
+  lastWhatsAppSentByPerson: Record<string, string>;
   onUpdatePaidAmount: (personId: string, paidAmount: number) => void;
   onTogglePersonClosed: (personId: string) => void;
   onMarkWhatsAppSent: (personId: string) => void;
@@ -3869,6 +4141,7 @@ function AccountsView({
                   const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
                   const waUrl = buildWhatsAppUrl(person.phone, totals.remaining);
                   const waSentAt = whatsappSentMap[`${period.id}:${person.id}`];
+                  const lastGlobalWaSentAt = lastWhatsAppSentByPerson[person.id];
 
                   return (
                     <tr key={person.id} className="theme-row-hover">
@@ -3936,49 +4209,58 @@ function AccountsView({
                         {formatCurrency(totals.remaining)}
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
-                          {waUrl ? (
-                            waSentAt ? (
-                              <>
-                                <span
-                                  title={`Gönderim zamanı: ${formatDateTime(waSentAt)}`}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-800 whitespace-nowrap"
+                        <div className="inline-flex flex-wrap items-start justify-end gap-2">
+                          <div className="flex flex-col items-end gap-1">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {waUrl ? (
+                                waSentAt ? (
+                                  <>
+                                    <span
+                                      title={`Gönderim zamanı: ${formatDateTime(waSentAt)}`}
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-800 whitespace-nowrap"
+                                    >
+                                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                                      <span>WhatsApp Mesajı Gönderildi</span>
+                                    </span>
+                                    <a
+                                      href={waUrl}
+                                      onClick={() => onMarkWhatsAppSent(person.id)}
+                                      title={`WhatsApp uygulamasıyla tekrar gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
+                                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
+                                    >
+                                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>Tekrar Gönder</span>
+                                    </a>
+                                  </>
+                                ) : (
+                                  <a
+                                    href={waUrl}
+                                    onClick={() => onMarkWhatsAppSent(person.id)}
+                                    title={`WhatsApp uygulaması ile doğrudan gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
+                                  >
+                                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                                    <span>WhatsApp Gönder</span>
+                                  </a>
+                                )
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  title="WhatsApp göndermek için Kişi Yönetimi ekranından telefon numarası giriniz"
+                                  className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-400 whitespace-nowrap"
                                 >
-                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-                                  <span>WhatsApp Mesajı Gönderildi</span>
-                                </span>
-                                <a
-                                  href={waUrl}
-                                  onClick={() => onMarkWhatsAppSent(person.id)}
-                                  title={`WhatsApp uygulamasıyla tekrar gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
-                                >
-                                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Tekrar Gönder</span>
-                                </a>
-                              </>
-                            ) : (
-                              <a
-                                href={waUrl}
-                                onClick={() => onMarkWhatsAppSent(person.id)}
-                                title={`WhatsApp uygulaması ile doğrudan gönder: "${buildWhatsAppMessage(totals.remaining)}"`}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-800"
-                              >
-                                <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                                <span>WhatsApp Gönder</span>
-                              </a>
-                            )
-                          ) : (
-                            <button
-                              type="button"
-                              disabled
-                              title="WhatsApp göndermek için Kişi Yönetimi ekranından telefon numarası giriniz"
-                              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-400 whitespace-nowrap"
-                            >
-                              <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                              <span>Telefon Yok</span>
-                            </button>
-                          )}
+                                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                                  <span>Telefon Yok</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                              Son mesaj:{' '}
+                              {lastGlobalWaSentAt ? formatDateTime(lastGlobalWaSentAt) : 'Henüz gönderilmedi'}
+                            </span>
+                          </div>
 
                           {!isPeriodClosed && (
                             <button
@@ -4853,6 +5135,7 @@ export default function App() {
   const [ledgerResetKey, setLedgerResetKey] = useState<number>(0);
   const [selectedPersonId, setSelectedPersonId] = useState<string>('');
   const [justSaved, setJustSaved] = useState<boolean>(false);
+  const [isExportingDailyList, setIsExportingDailyList] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [backupSuccessBanner, setBackupSuccessBanner] = useState<string | null>(null);
   const [pendingModal, setPendingModal] = useState<PendingModal>(null);
@@ -5142,6 +5425,19 @@ export default function App() {
         ? 'Veriler yerel olarak kaydedildi ve Google Drive’a yedekleniyor.'
         : 'Veriler yerel olarak kaydedildi.'
     );
+  };
+
+  const handleExportDailyList = async () => {
+    if (!appState || !activePeriod || isExportingDailyList) return;
+    setIsExportingDailyList(true);
+    try {
+      await exportDailyListToExcel(activePeriod, appState.people);
+      showToast(`${activePeriod.label} dönemi için Günlük Liste Excel dosyası indirildi.`);
+    } catch {
+      showToast('Günlük Liste Excel dosyası oluşturulurken bir hata oluştu.');
+    } finally {
+      setIsExportingDailyList(false);
+    }
   };
 
   const handleGoogleSignIn = async () => {
@@ -6036,6 +6332,17 @@ export default function App() {
       saveWhatsAppSentSession(next);
       return next;
     });
+    setAppState((prev) =>
+      prev
+        ? {
+            ...prev,
+            lastWhatsAppSentByPerson: {
+              ...(prev.lastWhatsAppSentByPerson ?? {}),
+              [personId]: sentAt,
+            },
+          }
+        : prev
+    );
   };
 
   const createNextPeriodFrom = (
@@ -6506,6 +6813,8 @@ export default function App() {
           activeTab={activeTab}
           onSelectTab={handleSelectNavTab}
           onManualSave={handleManualSave}
+          onExportDailyList={() => void handleExportDailyList()}
+          isExportingDailyList={isExportingDailyList}
           justSaved={justSaved}
           currentTheme={currentTheme}
           onSelectTheme={handleSelectTheme}
@@ -6576,6 +6885,7 @@ export default function App() {
             period={activePeriod}
             people={appState.people}
             whatsappSentMap={whatsappSentMap}
+            lastWhatsAppSentByPerson={appState.lastWhatsAppSentByPerson ?? {}}
             onUpdatePaidAmount={handleUpdatePaidAmount}
             onTogglePersonClosed={handleTogglePersonClosed}
             onMarkWhatsAppSent={handleMarkWhatsAppSent}
