@@ -103,7 +103,6 @@ export interface PersonPeriodAccount {
   paidAmount: number;
   isClosed: boolean;
   closedAt?: string;
-  whatsappSentAt?: string;
   logs: LedgerLogEntry[];
 }
 
@@ -287,6 +286,61 @@ function getCurrentCycleYearMonth(date: Date = new Date()): {
   return { year, month };
 }
 
+function getPeriodSortValue(period: Pick<Period, 'year' | 'month'>): number {
+  return period.year * 12 + period.month;
+}
+
+function sortPeriodsChronologically(periods: Period[], descending = false): Period[] {
+  return [...periods].sort((a, b) =>
+    descending
+      ? getPeriodSortValue(b) - getPeriodSortValue(a)
+      : getPeriodSortValue(a) - getPeriodSortValue(b)
+  );
+}
+
+function recalculateSubsequentCarryOvers(
+  periods: Period[],
+  changedPeriodId: string,
+  people: Person[]
+): Period[] {
+  const sorted = sortPeriodsChronologically(periods, false);
+  const changedIdx = sorted.findIndex((p) => p.id === changedPeriodId);
+  if (changedIdx < 0 || changedIdx >= sorted.length - 1) {
+    return sorted;
+  }
+
+  const updated = [...sorted];
+  for (let i = changedIdx + 1; i < updated.length; i++) {
+    const prevPeriod = updated[i - 1];
+    const currPeriod = updated[i];
+    const nextAccounts: Record<string, PersonPeriodAccount> = { ...currPeriod.accounts };
+
+    const personIds = new Set<string>([
+      ...people.map((p) => p.id),
+      ...Object.keys(prevPeriod.accounts),
+      ...Object.keys(currPeriod.accounts),
+    ]);
+
+    for (const personId of personIds) {
+      const prevAccount = prevPeriod.accounts[personId];
+      const prevTotals = getAccountTotals(prevAccount);
+      const existingCurr =
+        nextAccounts[personId] ?? createEmptyAccount(personId, prevTotals.remaining);
+      nextAccounts[personId] = {
+        ...existingCurr,
+        carryOverBalance: prevTotals.remaining,
+      };
+    }
+
+    updated[i] = {
+      ...currPeriod,
+      accounts: nextAccounts,
+    };
+  }
+
+  return updated;
+}
+
 function createInitialState(): AppState {
   const now = new Date();
   const { year, month } = getCurrentCycleYearMonth(now);
@@ -439,9 +493,44 @@ function getAccountTodayStats(account?: PersonPeriodAccount): {
 
 const STORAGE_KEY = 'esnaf_defteri_state_v1';
 const DAILY_SESSION_KEY = 'esnaf_defteri_daily_session_v1';
+const WHATSAPP_SENT_SESSION_KEY = 'esnaf_defteri_wa_sent_session_v1';
 const THEME_STORAGE_KEY = 'esnaf_defteri_theme_v1';
 const APP_LOGO_PATH = './assets/aistudio/image_e3d32ef4.png';
 const PRIMARY_OWNER_EMAIL = 'hamza.alsac42@gmail.com';
+
+function loadWhatsAppSentSession(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(WHATSAPP_SENT_SESSION_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, string> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (typeof val === 'string') {
+        result[key] = val;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function saveWhatsAppSentSession(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(WHATSAPP_SENT_SESSION_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore localStorage quota failures
+  }
+}
+
+function clearWhatsAppSentSession(): void {
+  try {
+    localStorage.removeItem(WHATSAPP_SENT_SESSION_KEY);
+  } catch {
+    // Ignore localStorage errors
+  }
+}
 
 interface DailySessionRecord {
   email: string;
@@ -954,18 +1043,26 @@ function normalizeAndMigrateState(parsed: AppState): {
       };
     }
 
+    const sanitizedAccounts: Record<string, PersonPeriodAccount> = {};
+    for (const [personId, acc] of Object.entries(updatedPeriod.accounts ?? {})) {
+      const { whatsappSentAt: _ignoredWa, ...cleanAcc } = acc as PersonPeriodAccount & {
+        whatsappSentAt?: string;
+      };
+      sanitizedAccounts[personId] = cleanAcc;
+    }
+
     if (needsRosterMigration) {
-      const accounts = { ...updatedPeriod.accounts };
       for (const person of nextPeople) {
-        if (!accounts[person.id]) {
-          accounts[person.id] = createEmptyAccount(person.id, 0);
+        if (!sanitizedAccounts[person.id]) {
+          sanitizedAccounts[person.id] = createEmptyAccount(person.id, 0);
         }
       }
-      updatedPeriod = {
-        ...updatedPeriod,
-        accounts,
-      };
     }
+
+    updatedPeriod = {
+      ...updatedPeriod,
+      accounts: sanitizedAccounts,
+    };
 
     if (needsCatalogMigration && updatedPeriod.status === 'open') {
       updatedPeriod = {
@@ -978,7 +1075,10 @@ function normalizeAndMigrateState(parsed: AppState): {
   });
 
   const authorizedEmails = getAuthorizedEmails(parsed);
-  const singleOpenPeriods = enforceSingleOpenPeriod(migratedPeriods, activePeriodId);
+  const singleOpenPeriods = enforceSingleOpenPeriod(
+    sortPeriodsChronologically(migratedPeriods, false),
+    activePeriodId
+  );
 
   const migratedState: AppState = {
     ...parsed,
@@ -2695,10 +2795,27 @@ function WorkspaceToolbar({
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isClosed = activePeriod.status === 'closed';
-  const hasAnyOpenPeriod = periods.some((p) => p.status === 'open');
-  const hasFollowingPeriod = periods.some(
-    (p) => p.year * 12 + p.month > activePeriod.year * 12 + activePeriod.month
+  const sortedPeriodsDesc = useMemo(
+    () => sortPeriodsChronologically(periods, true),
+    [periods]
   );
+  const openPeriod = useMemo(
+    () => periods.find((p) => p.status === 'open') ?? null,
+    [periods]
+  );
+  const hasAnyOpenPeriod = openPeriod !== null;
+  const hasFollowingPeriod = periods.some(
+    (p) => getPeriodSortValue(p) > getPeriodSortValue(activePeriod)
+  );
+  const closedRelativeLabel = useMemo(() => {
+    if (!isClosed) return 'Veri girişine açık';
+    if (!openPeriod) return 'Salt okunur kapalı dönem';
+    const activeVal = getPeriodSortValue(activePeriod);
+    const openVal = getPeriodSortValue(openPeriod);
+    if (activeVal < openVal) return 'Salt okunur önceki dönem';
+    if (activeVal > openVal) return 'Salt okunur sonraki dönem';
+    return 'Salt okunur kapalı dönem';
+  }, [isClosed, openPeriod, activePeriod]);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2728,7 +2845,7 @@ function WorkspaceToolbar({
                 onChange={(e) => onSelectPeriod(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-slate-900 focus:outline-none"
               >
-                {[...periods].reverse().map((period) => (
+                {sortedPeriodsDesc.map((period) => (
                   <option key={period.id} value={period.id}>
                     {period.status === 'open'
                       ? period.label
@@ -2743,7 +2860,7 @@ function WorkspaceToolbar({
                 isClosed ? 'text-amber-700' : 'text-emerald-700'
               }`}
             >
-              {isClosed ? 'Salt okunur geçmiş dönem' : 'Veri girişine açık'}
+              {closedRelativeLabel}
             </span>
           </div>
 
@@ -3566,6 +3683,7 @@ type AccountFilterMode = 'all' | 'with-balance' | 'open' | 'closed';
 function AccountsView({
   period,
   people,
+  whatsappSentMap,
   onUpdatePaidAmount,
   onTogglePersonClosed,
   onMarkWhatsAppSent,
@@ -3574,6 +3692,7 @@ function AccountsView({
 }: {
   period: Period;
   people: Person[];
+  whatsappSentMap: Record<string, string>;
   onUpdatePaidAmount: (personId: string, paidAmount: number) => void;
   onTogglePersonClosed: (personId: string) => void;
   onMarkWhatsAppSent: (personId: string) => void;
@@ -3741,6 +3860,7 @@ function AccountsView({
                   const totals = getAccountTotals(account);
                   const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
                   const waUrl = buildWhatsAppUrl(person.phone, totals.remaining);
+                  const waSentAt = whatsappSentMap[`${period.id}:${person.id}`];
 
                   return (
                     <tr key={person.id} className="theme-row-hover">
@@ -3810,10 +3930,10 @@ function AccountsView({
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex flex-wrap items-center justify-end gap-2">
                           {waUrl ? (
-                            account?.whatsappSentAt ? (
+                            waSentAt ? (
                               <>
                                 <span
-                                  title={`Gönderim zamanı: ${formatDateTime(account.whatsappSentAt)}`}
+                                  title={`Gönderim zamanı: ${formatDateTime(waSentAt)}`}
                                   className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-800 whitespace-nowrap"
                                 >
                                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
@@ -4470,10 +4590,31 @@ function HistoryView({
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null);
   const isPeriodClosed = period.status === 'closed';
+  const sortedPeriodsDesc = useMemo(
+    () => sortPeriodsChronologically(periods, true),
+    [periods]
+  );
   const openPeriod = useMemo(
     () => periods.find((p) => p.status === 'open') ?? null,
     [periods]
   );
+  const closedSubtitle = useMemo(() => {
+    if (!isPeriodClosed) {
+      return `Yalnızca veri girişine açık olan ${period.label} döneminin günleri listelenmektedir; diğer dönemleri listeden seçebilirsiniz.`;
+    }
+    if (!openPeriod) {
+      return `${period.label} kapalı dönemine ait kayıtlar görüntülenmektedir (salt okunur).`;
+    }
+    const currentVal = getPeriodSortValue(period);
+    const openVal = getPeriodSortValue(openPeriod);
+    if (currentVal < openVal) {
+      return `${period.label} (önceki dönem) dönemine ait geçmiş kayıtlar görüntülenmektedir (salt okunur).`;
+    }
+    if (currentVal > openVal) {
+      return `${period.label} (sonraki dönem) dönemine ait kayıtlar görüntülenmektedir (salt okunur).`;
+    }
+    return `${period.label} kapalı dönemine ait kayıtlar görüntülenmektedir (salt okunur).`;
+  }, [isPeriodClosed, openPeriod, period]);
 
   const filteredPeople = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
@@ -4504,9 +4645,7 @@ function HistoryView({
                 {period.label} — İşlem Geçmişi
               </h1>
               <p className="mt-0.5 text-sm text-slate-500">
-                {isPeriodClosed
-                  ? `${period.label} önceki dönemine ait geçmiş kayıtlar görüntülenmektedir (salt okunur).`
-                  : `Yalnızca veri girişine açık olan ${period.label} döneminin günleri listelenmektedir; önceki dönemler için dönem seçebilirsiniz.`}
+                {closedSubtitle}
               </p>
             </div>
           </div>
@@ -4525,11 +4664,9 @@ function HistoryView({
                 onChange={(e) => onSelectPeriod(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
               >
-                {[...periods].reverse().map((p) => (
+                {sortedPeriodsDesc.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.status === 'open'
-                      ? `${p.label} (Açık Dönem)`
-                      : `${p.label} (Önceki Dönem)`}
+                    {p.status === 'open' ? `${p.label} (Açık Dönem)` : p.label}
                   </option>
                 ))}
               </select>
@@ -4712,6 +4849,9 @@ export default function App() {
   const [backupSuccessBanner, setBackupSuccessBanner] = useState<string | null>(null);
   const [pendingModal, setPendingModal] = useState<PendingModal>(null);
   const [authEmailsModalOpen, setAuthEmailsModalOpen] = useState<boolean>(false);
+  const [whatsappSentMap, setWhatsappSentMap] = useState<Record<string, string>>(() =>
+    loadWhatsAppSentSession()
+  );
 
   const [themeId, setThemeId] = useState<string>(() => loadSavedThemeId());
   const currentTheme = useMemo(() => getThemeById(themeId), [themeId]);
@@ -4781,13 +4921,13 @@ export default function App() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 3500);
+    const timer = window.setTimeout(() => setToastMessage(null), 2000);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
   useEffect(() => {
     if (!backupSuccessBanner) return;
-    const timer = window.setTimeout(() => setBackupSuccessBanner(null), 3600);
+    const timer = window.setTimeout(() => setBackupSuccessBanner(null), 2000);
     return () => window.clearTimeout(timer);
   }, [backupSuccessBanner]);
 
@@ -4973,9 +5113,10 @@ export default function App() {
 
   const activePeriod = useMemo(() => {
     if (!appState) return null;
+    const sortedAsc = sortPeriodsChronologically(appState.periods, false);
     return (
-      appState.periods.find((p) => p.id === appState.activePeriodId) ??
-      appState.periods[appState.periods.length - 1]
+      sortedAsc.find((p) => p.id === appState.activePeriodId) ??
+      sortedAsc[sortedAsc.length - 1]
     );
   }, [appState]);
 
@@ -5089,6 +5230,8 @@ export default function App() {
       setNeedsDriveAuth(false);
       setAppState(loadedState);
       if (!wasAlreadyUnlocked) {
+        clearWhatsAppSentSession();
+        setWhatsappSentMap({});
         setSelectedPersonId(loadedState.people[0]?.id ?? '');
       }
       setLastDriveSavedAt(driveSavedAt);
@@ -5140,6 +5283,8 @@ export default function App() {
     }
     await logout();
     clearDailySession();
+    clearWhatsAppSentSession();
+    setWhatsappSentMap({});
     driveFileIdRef.current = null;
     lastSavedSigRef.current = '';
     lastDriveSyncedSigRef.current = '';
@@ -5151,6 +5296,7 @@ export default function App() {
     setDriveAutoSyncEnabled(false);
     setDriveSyncError(null);
     setBackupSuccessBanner(null);
+    setToastMessage(null);
     setLoginErrorMessage(null);
   };
 
@@ -5453,30 +5599,34 @@ export default function App() {
   };
 
   const handleUpdatePaidAmount = (personId: string, paidAmount: number) => {
-    setAppState((prev) =>
-      prev
-        ? {
-            ...prev,
-            periods: prev.periods.map((period) => {
-              if (period.id !== prev.activePeriodId || period.status === 'closed') {
-                return period;
-              }
-              const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
-              if (existing.isClosed) return period;
-              return {
-                ...period,
-                accounts: {
-                  ...period.accounts,
-                  [personId]: {
-                    ...existing,
-                    paidAmount,
-                  },
-                },
-              };
-            }),
-          }
-        : prev
-    );
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const updatedPeriods = prev.periods.map((period) => {
+        if (period.id !== prev.activePeriodId || period.status === 'closed') {
+          return period;
+        }
+        const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+        if (existing.isClosed) return period;
+        return {
+          ...period,
+          accounts: {
+            ...period.accounts,
+            [personId]: {
+              ...existing,
+              paidAmount,
+            },
+          },
+        };
+      });
+      return {
+        ...prev,
+        periods: recalculateSubsequentCarryOvers(
+          updatedPeriods,
+          prev.activePeriodId,
+          prev.people
+        ),
+      };
+    });
   };
 
   const handleSetTodayProductQty = (
@@ -5488,11 +5638,9 @@ export default function App() {
     const product = appState.products.find((p) => p.id === productId);
     if (!product) return;
 
-    setAppState((prev) =>
-      prev
-        ? {
-            ...prev,
-            periods: prev.periods.map((period) => {
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const updatedPeriods = prev.periods.map((period) => {
         if (period.id !== prev.activePeriodId || period.status === 'closed') {
           return period;
         }
@@ -5667,10 +5815,17 @@ export default function App() {
             },
           },
         };
-      }),
-          }
-        : prev
-    );
+      });
+
+      return {
+        ...prev,
+        periods: recalculateSubsequentCarryOvers(
+          updatedPeriods,
+          prev.activePeriodId,
+          prev.people
+        ),
+      };
+    });
   };
 
   const handleAddCashCharge = (personId: string, amount: number) => {
@@ -5681,43 +5836,48 @@ export default function App() {
 
     setAppState((prev) => {
       if (!prev) return prev;
+      const updatedPeriods = prev.periods.map((period) => {
+        if (period.id !== prev.activePeriodId || period.status === 'closed') {
+          return period;
+        }
+        const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+        if (existing.isClosed) return period;
+        updated = true;
+
+        const newLog: LedgerLogEntry = {
+          id: `log-cash-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toISOString(),
+          personId,
+          productId: CASH_PRODUCT_ID,
+          productName: 'NAKİT',
+          deltaQty: 1,
+          unitPrice: roundedAmount,
+          totalAmount: roundedAmount,
+        };
+
+        return {
+          ...period,
+          accounts: {
+            ...period.accounts,
+            [personId]: {
+              ...existing,
+              quantities: {
+                ...existing.quantities,
+                [CASH_PRODUCT_ID]: (existing.quantities[CASH_PRODUCT_ID] ?? 0) + 1,
+              },
+              productsTotalAmount: existing.productsTotalAmount + roundedAmount,
+              logs: [newLog, ...existing.logs],
+            },
+          },
+        };
+      });
       return {
         ...prev,
-        periods: prev.periods.map((period) => {
-          if (period.id !== prev.activePeriodId || period.status === 'closed') {
-            return period;
-          }
-          const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
-          if (existing.isClosed) return period;
-          updated = true;
-
-          const newLog: LedgerLogEntry = {
-            id: `log-cash-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            timestamp: new Date().toISOString(),
-            personId,
-            productId: CASH_PRODUCT_ID,
-            productName: 'NAKİT',
-            deltaQty: 1,
-            unitPrice: roundedAmount,
-            totalAmount: roundedAmount,
-          };
-
-          return {
-            ...period,
-            accounts: {
-              ...period.accounts,
-              [personId]: {
-                ...existing,
-                quantities: {
-                  ...existing.quantities,
-                  [CASH_PRODUCT_ID]: (existing.quantities[CASH_PRODUCT_ID] ?? 0) + 1,
-                },
-                productsTotalAmount: existing.productsTotalAmount + roundedAmount,
-                logs: [newLog, ...existing.logs],
-              },
-            },
-          };
-        }),
+        periods: recalculateSubsequentCarryOvers(
+          updatedPeriods,
+          prev.activePeriodId,
+          prev.people
+        ),
       };
     });
 
@@ -5734,26 +5894,31 @@ export default function App() {
 
     setAppState((prev) => {
       if (!prev) return prev;
+      const updatedPeriods = prev.periods.map((period) => {
+        if (period.id !== prev.activePeriodId || period.status === 'closed') {
+          return period;
+        }
+        const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+        if (existing.isClosed) return period;
+        updated = true;
+        return {
+          ...period,
+          accounts: {
+            ...period.accounts,
+            [personId]: {
+              ...existing,
+              paidAmount: existing.paidAmount + roundedAmount,
+            },
+          },
+        };
+      });
       return {
         ...prev,
-        periods: prev.periods.map((period) => {
-          if (period.id !== prev.activePeriodId || period.status === 'closed') {
-            return period;
-          }
-          const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
-          if (existing.isClosed) return period;
-          updated = true;
-          return {
-            ...period,
-            accounts: {
-              ...period.accounts,
-              [personId]: {
-                ...existing,
-                paidAmount: existing.paidAmount + roundedAmount,
-              },
-            },
-          };
-        }),
+        periods: recalculateSubsequentCarryOvers(
+          updatedPeriods,
+          prev.activePeriodId,
+          prev.people
+        ),
       };
     });
 
@@ -5767,53 +5932,57 @@ export default function App() {
     const todayKey = getLocalDateKey(new Date());
     const person = appState.people.find((p) => p.id === personId);
 
-    setAppState((prev) =>
-      prev
-        ? {
-            ...prev,
-            periods: prev.periods.map((period) => {
-              if (period.id !== prev.activePeriodId || period.status === 'closed') {
-                return period;
-              }
-              const existing = period.accounts[personId];
-              if (!existing || existing.isClosed) return period;
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const updatedPeriods = prev.periods.map((period) => {
+        if (period.id !== prev.activePeriodId || period.status === 'closed') {
+          return period;
+        }
+        const existing = period.accounts[personId];
+        if (!existing || existing.isClosed) return period;
 
-              const todayLogs = existing.logs.filter(
-                (l) => getLocalDateKey(l.timestamp) === todayKey
-              );
-              if (todayLogs.length === 0) return period;
+        const todayLogs = existing.logs.filter(
+          (l) => getLocalDateKey(l.timestamp) === todayKey
+        );
+        if (todayLogs.length === 0) return period;
 
-              const nextQuantities = { ...existing.quantities };
-              let nextProductsTotal = existing.productsTotalAmount;
+        const nextQuantities = { ...existing.quantities };
+        let nextProductsTotal = existing.productsTotalAmount;
 
-              for (const log of todayLogs) {
-                nextQuantities[log.productId] = Math.max(
-                  0,
-                  (nextQuantities[log.productId] ?? 0) - log.deltaQty
-                );
-                nextProductsTotal = Math.max(0, nextProductsTotal - log.totalAmount);
-              }
+        for (const log of todayLogs) {
+          nextQuantities[log.productId] = Math.max(
+            0,
+            (nextQuantities[log.productId] ?? 0) - log.deltaQty
+          );
+          nextProductsTotal = Math.max(0, nextProductsTotal - log.totalAmount);
+        }
 
-              const pastLogs = existing.logs.filter(
-                (l) => getLocalDateKey(l.timestamp) !== todayKey
-              );
+        const pastLogs = existing.logs.filter(
+          (l) => getLocalDateKey(l.timestamp) !== todayKey
+        );
 
-              return {
-                ...period,
-                accounts: {
-                  ...period.accounts,
-                  [personId]: {
-                    ...existing,
-                    quantities: nextQuantities,
-                    productsTotalAmount: nextProductsTotal,
-                    logs: pastLogs,
-                  },
-                },
-              };
-            }),
-          }
-        : prev
-    );
+        return {
+          ...period,
+          accounts: {
+            ...period.accounts,
+            [personId]: {
+              ...existing,
+              quantities: nextQuantities,
+              productsTotalAmount: nextProductsTotal,
+              logs: pastLogs,
+            },
+          },
+        };
+      });
+      return {
+        ...prev,
+        periods: recalculateSubsequentCarryOvers(
+          updatedPeriods,
+          prev.activePeriodId,
+          prev.people
+        ),
+      };
+    });
 
     if (person) {
       showToast(`${person.name} için bugünkü veri girişi temizlendi.`);
@@ -5849,30 +6018,14 @@ export default function App() {
   };
 
   const handleMarkWhatsAppSent = (personId: string) => {
+    if (!appState) return;
     const sentAt = new Date().toISOString();
-    setAppState((prev) =>
-      prev
-        ? {
-            ...prev,
-            periods: prev.periods.map((period) => {
-              if (period.id !== prev.activePeriodId) {
-                return period;
-              }
-              const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
-              return {
-                ...period,
-                accounts: {
-                  ...period.accounts,
-                  [personId]: {
-                    ...existing,
-                    whatsappSentAt: sentAt,
-                  },
-                },
-              };
-            }),
-          }
-        : prev
-    );
+    const key = `${appState.activePeriodId}:${personId}`;
+    setWhatsappSentMap((prev) => {
+      const next = { ...prev, [key]: sentAt };
+      saveWhatsAppSentSession(next);
+      return next;
+    });
   };
 
   const createNextPeriodFrom = (
@@ -5951,13 +6104,11 @@ export default function App() {
 
       const nextYm = getNextYearMonth(closedPeriod.year, closedPeriod.month);
       const nextPeriodId = getPeriodId(nextYm.year, nextYm.month);
-      const sortedChronological = [...prev.periods].sort(
-        (a, b) => a.year * 12 + a.month - (b.year * 12 + b.month)
-      );
+      const sortedChronological = sortPeriodsChronologically(prev.periods, false);
       const existingNextPeriod =
-        prev.periods.find((p) => p.id === nextPeriodId) ??
+        sortedChronological.find((p) => p.id === nextPeriodId) ??
         sortedChronological.find(
-          (p) => p.year * 12 + p.month > closedPeriod.year * 12 + closedPeriod.month
+          (p) => getPeriodSortValue(p) > getPeriodSortValue(closedPeriod)
         );
 
       let finalPeriods: Period[];
@@ -6014,9 +6165,15 @@ export default function App() {
         targetActivePeriodId = nextPeriod.id;
       }
 
+      const cascadedPeriods = recalculateSubsequentCarryOvers(
+        finalPeriods,
+        closedPeriod.id,
+        prev.people
+      );
+
       const nextState: AppState = {
         ...prev,
-        periods: enforceSingleOpenPeriod(finalPeriods, targetActivePeriodId),
+        periods: enforceSingleOpenPeriod(cascadedPeriods, targetActivePeriodId),
         activePeriodId: targetActivePeriodId,
       };
       saveAppState(nextState);
@@ -6094,14 +6251,18 @@ export default function App() {
 
   const handleStartNewPeriodIfNoneOpen = () => {
     if (!appState) return;
-    const latest = appState.periods[appState.periods.length - 1];
+    const sortedAsc = sortPeriodsChronologically(appState.periods, false);
+    const latest = sortedAsc[sortedAsc.length - 1];
     if (!latest || appState.periods.some((p) => p.status === 'open')) return;
     const nextPeriod = createNextPeriodFrom(latest, appState.people, appState.products);
     setAppState((prev) =>
       prev
         ? {
             ...prev,
-            periods: enforceSingleOpenPeriod([...prev.periods, nextPeriod], nextPeriod.id),
+            periods: enforceSingleOpenPeriod(
+              sortPeriodsChronologically([...prev.periods, nextPeriod], false),
+              nextPeriod.id
+            ),
             activePeriodId: nextPeriod.id,
           }
         : prev
@@ -6156,13 +6317,11 @@ export default function App() {
     }
     const nextYm = getNextYearMonth(activePeriod.year, activePeriod.month);
     const nextPeriodId = getPeriodId(nextYm.year, nextYm.month);
-    const sortedChronological = [...appState.periods].sort(
-      (a, b) => a.year * 12 + a.month - (b.year * 12 + b.month)
-    );
+    const sortedChronological = sortPeriodsChronologically(appState.periods, false);
     const existingNext =
-      appState.periods.find((p) => p.id === nextPeriodId) ??
+      sortedChronological.find((p) => p.id === nextPeriodId) ??
       sortedChronological.find(
-        (p) => p.year * 12 + p.month > activePeriod.year * 12 + activePeriod.month
+        (p) => getPeriodSortValue(p) > getPeriodSortValue(activePeriod)
       );
 
     return [
@@ -6219,20 +6378,20 @@ export default function App() {
 
   return (
     <div style={themeVars} className="theme-canvas-surface flex min-h-screen flex-col text-slate-900">
-      <div className="sticky top-0 z-40">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-2 px-4 pt-2.5 sm:px-6">
         <AnimatePresence>
           {backupSuccessBanner && (
             <motion.div
               key="backup-success-banner"
-              initial={{ opacity: 0, y: -56 }}
+              initial={{ opacity: 0, y: -64 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -56 }}
+              exit={{ opacity: 0, y: -64 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
               role="status"
-              className="border-b border-emerald-500 bg-emerald-600 text-white shadow-md"
+              className="pointer-events-auto w-full max-w-[1440px] rounded-xl border border-emerald-400/80 bg-emerald-600/95 px-5 py-3 text-white shadow-xl backdrop-blur-md"
             >
-              <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-6 py-3">
-                <div className="flex items-center gap-2.5 text-sm font-bold">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-sm font-bold tracking-wide">
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-white" aria-hidden="true" />
                   <span>{backupSuccessBanner}</span>
                 </div>
@@ -6250,17 +6409,46 @@ export default function App() {
         </AnimatePresence>
 
         <AnimatePresence>
+          {toastMessage && (
+            <motion.div
+              key="floating-toast-banner"
+              initial={{ opacity: 0, y: -64 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -64 }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              role="status"
+              className="pointer-events-auto w-full max-w-[1440px] rounded-xl border border-emerald-300 bg-white/95 px-5 py-3 text-emerald-950 shadow-xl ring-1 ring-emerald-900/10 backdrop-blur-md"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-sm font-semibold">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <span>{toastMessage}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToastMessage(null)}
+                  aria-label="Bildirimi kapat"
+                  className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
           {driveSyncError && (
             <motion.div
               key="drive-sync-warning"
-              initial={{ opacity: 0, y: -56 }}
+              initial={{ opacity: 0, y: -64 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -56 }}
+              exit={{ opacity: 0, y: -64 }}
               transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
               role="alert"
-              className="animate-alert-flash border-b border-red-400 text-white shadow-md"
+              className="pointer-events-auto animate-alert-flash w-full max-w-[1440px] rounded-xl border border-red-300/80 px-5 py-3 text-white shadow-xl"
             >
-              <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-6 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 text-sm font-bold">
                   <AlertCircle className="h-5 w-5 shrink-0 text-white" aria-hidden="true" />
                   <span>{driveSyncError}</span>
@@ -6301,7 +6489,9 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
 
+      <div className="sticky top-0 z-40">
         <TopBar
           activeTab={activeTab}
           onSelectTab={handleSelectNavTab}
@@ -6347,25 +6537,6 @@ export default function App() {
         onOpenAuthorizedEmails={() => setAuthEmailsModalOpen(true)}
       />
 
-      {toastMessage && (
-        <div className="mx-auto mt-4 max-w-[1440px] px-6">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-medium text-emerald-900 shadow-xs">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-              <span>{toastMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setToastMessage(null)}
-              aria-label="Bildirimi kapat"
-              className="rounded p-1 text-emerald-700 hover:bg-emerald-100"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
       <main className="flex-1">
         {activeTab === 'ledger' && (
           <LedgerWorkspace
@@ -6394,6 +6565,7 @@ export default function App() {
           <AccountsView
             period={activePeriod}
             people={appState.people}
+            whatsappSentMap={whatsappSentMap}
             onUpdatePaidAmount={handleUpdatePaidAmount}
             onTogglePersonClosed={handleTogglePersonClosed}
             onMarkWhatsAppSent={handleMarkWhatsAppSent}
