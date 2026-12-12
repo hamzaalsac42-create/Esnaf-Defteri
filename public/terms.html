@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hizmet Şartları — Esnaf Defteri</title>
+    <meta
+      name="description"
+      content="Esnaf Defteri uygulaması Hizmet Şartları ve Kullanım Koşulları."
+    />
+    <link rel="icon" type="image/png" href="./assets/aistudio/image_e3d32ef4.png" />
+    <style>
+      :root {
+        --navy: #0b1528;
+        --gold: #d4af37;
+        --bg: #f4f6fa;
+        --card: #fffefb;
+        --border: #e2dac2;
+        --text: #1e293b;
+        --muted: #475569;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        background-color: var(--bg);
+        color: var(--text);
+        line-height: 1.65;
+      }
+      header {
+        background-color: var(--navy);
+        color: #ffffff;
+        border-bottom: 3px solid var(--gold);
+        padding: 20px 24px;
+      }
+      .header-inner {
+        max-width: 880px;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .brand img {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        border: 2px solid var(--gold);
+        object-fit: cover;
+      }
+      .brand-title {
+        font-size: 20px;
+        font-weight: 700;
+        margin: 0;
+      }
+      .brand-sub {
+        font-size: 13px;
+        color: #cbd5e1;
+        margin: 2px 0 0;
+      }
+      .back-link {
+        color: #fef3c7;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+        border: 1px solid rgba(212, 175, 55, 0.55);
+        padding: 8px 14px;
+        border-radius: 8px;
+      }
+      .back-link:hover {
+        background: rgba(212, 175, 55, 0.15);
+      }
+      main {
+        max-width: 880px;
+        margin: 32px auto;
+        padding: 0 20px 48px;
+      }
+      article {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 32px;
+        box-shadow: 0 2px 8px rgba(11, 21, 40, 0.05);
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 26px;
+        color: var(--navy);
+      }
+      h2 {
+        margin-top: 28px;
+        font-size: 18px;
+        color: var(--navy);
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 6px;
+      }
+      p,
+      li {
+        font-size: 15px;
+        color: var(--muted);
+      }
+      ul {
+        padding-left: 20px;
+      }
+      .meta {
+        font-size: 13px;
+        color: #64748b;
+        margin-bottom: 24px;
+      }
+      footer {
+        text-align: center;
+        font-size: 13px;
+        color: #64748b;
+        padding: 20px;
+      }
+      footer a {
+        color: var(--navy);
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <div class="brand">
+          <img src="./assets/aistudio/image_e3d32ef4.png" alt="Esnaf Defteri Logo" />
+          <div>
+            <p class="brand-title">Esnaf Defteri</p>
+            <p class="brand-sub">Hizmet Şartları (Terms of Service)</p>
+          </div>
+        </div>
+        <a class="back-link" href="./">Uygulamaya Dön</a>
+      </div>
+    </header>
+
+    <main>
+      <article>
+        <h1>Hizmet Şartları</h1>
+        <p class="meta">
+          Uygulama Adı: <strong>Esnaf Defteri</strong> &middot;
+          Web Adresi: <strong>https://hamzaalsac42-create.github.io</strong> &middot;
+          Son Güncelleme: <strong>12 Aralık 2026</strong>
+        </p>
+
+        <p>
+          <strong>Esnaf Defteri</strong> uygulamasını kullanarak aşağıda belirtilen
+          hizmet şartlarını kabul etmiş sayılırsınız.
+        </p>
+
+        <h2>1. Hizmetin Tanımı</h2>
+        <p>
+          Esnaf Defteri; günlük ürün satışı, cari hesap takibi, dönem devri, Excel
+          çıktısı alma ve kullanıcının kendi Google Drive hesabına isteğe bağlı
+          otomatik yedekleme yapma imkânı sunan bir işletme takip aracıdır.
+        </p>
+
+        <h2>2. Kullanıcı Sorumluluğu ve Erişim</h2>
+        <ul>
+          <li>
+            Uygulamaya yalnızca geliştirici veya yetkili yönetici tarafından izin
+            verilen Google e-posta hesapları ile erişilebilir.
+          </li>
+          <li>
+            Girilen tüm ürün, kişi, fiyat ve ödeme kayıtlarının doğruluğundan
+            kullanıcı sorumludur.
+          </li>
+          <li>
+            Düzenli olarak JSON yedek veya Excel çıktısı alınması kullanıcı
+            tarafından önerilir.
+          </li>
+        </ul>
+
+        <h2>3. Google Drive Yedeklemesi</h2>
+        <p>
+          Google Drive entegrasyonu, kullanıcının açık onayı ile yalnızca
+          uygulamanın oluşturduğu yedekleme dosyalarını kullanıcının kendi Drive
+          alanında saklamak için çalışır. Ayrıntılar için
+          <a href="./privacy.html">Gizlilik Politikası</a> sayfasını inceleyebilirsiniz.
+        </p>
+
+        <h2>4. Sorumluluk Sınırı</h2>
+        <p>
+          Uygulama "olduğu gibi" sunulmaktadır. Tarayıcı önbelleğinin silinmesi,
+          internet kesintisi veya üçüncü taraf servis kaynaklı kesintilerden
+          doğabilecek veri kayıplarını önlemek için Google Drive eşitlemesini
+          aktif tutmanız ve periyodik yerel yedek almanız tavsiye edilir.
+        </p>
+
+        <h2>5. İletişim</h2>
+        <p>
+          Hizmet şartları hakkında sorularınız için:<br />
+          E-posta: <a href="mailto:hamza.alsac42@gmail.com">hamza.alsac42@gmail.com</a>
+        </p>
+      </article>
+    </main>
+
+    <footer>
+      &copy; 2026 Esnaf Defteri &middot;
+      <a href="./privacy.html">Gizlilik Politikası</a> &middot;
+      <a href="./">Ana Sayfa</a>
+    </footer>
+  </body>
+</html>

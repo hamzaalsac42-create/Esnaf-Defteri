@@ -1282,7 +1282,7 @@ interface GisClientError {
 }
 
 interface GisTokenClient {
-  requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+  requestAccessToken: (overrideConfig?: { prompt?: string; hint?: string }) => void;
 }
 
 declare global {
@@ -1293,6 +1293,7 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
+            hint?: string;
             callback: (response: GisTokenResponse) => void;
             error_callback?: (error: GisClientError) => void;
           }) => GisTokenClient;
@@ -1402,7 +1403,10 @@ function revokeGoogleTokenQuietly(token: string | null): void {
   }
 }
 
-async function googleSignIn(): Promise<{
+async function googleSignIn(options?: {
+  hint?: string;
+  forceConsent?: boolean;
+}): Promise<{
   user: AuthUser;
   accessToken: string;
 } | null> {
@@ -1417,6 +1421,7 @@ async function googleSignIn(): Promise<{
     const client = oauth2.initTokenClient({
       client_id: GOOGLE_OAUTH_CLIENT_ID,
       scope: SCOPES.join(' '),
+      ...(options?.hint ? { hint: options.hint } : {}),
       callback: (response) => {
         if (response.error) {
           const err = new Error(response.error_description || response.error) as Error & {
@@ -1437,7 +1442,10 @@ async function googleSignIn(): Promise<{
       },
     });
 
-    client.requestAccessToken({ prompt: 'select_account consent' });
+    client.requestAccessToken({
+      prompt: options?.forceConsent ? 'consent' : '',
+      ...(options?.hint ? { hint: options.hint } : {}),
+    });
   });
 
   if (!tokenResponse.access_token) {
@@ -5144,7 +5152,9 @@ export default function App() {
     const wasAlreadyUnlocked = isSessionUnlocked && stateRef.current !== null;
     let verifiedUser: AuthUser | null = null;
     try {
-      const result = await googleSignIn();
+      const result = await googleSignIn({
+        hint: driveUser?.email ?? undefined,
+      });
       if (!result) return;
 
       const userEmail = result.user.email ?? '';
@@ -6653,6 +6663,24 @@ export default function App() {
             <span className="font-mono tabular-nums">{appState.people.length} kişi</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">{appState.products.length} ürün</span>
+            <span aria-hidden="true">·</span>
+            <a
+              href="./privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-white/40 underline-offset-2 hover:text-white"
+            >
+              Gizlilik Politikası
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="./terms.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-white/40 underline-offset-2 hover:text-white"
+            >
+              Hizmet Şartları
+            </a>
           </div>
         </div>
       </footer>
