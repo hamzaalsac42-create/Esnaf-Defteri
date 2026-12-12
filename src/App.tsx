@@ -468,14 +468,16 @@ function getLocalDateKey(dateInput: Date | string = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-function getAccountTodayStats(account?: PersonPeriodAccount): {
+function getAccountTodayStats(
+  account?: PersonPeriodAccount,
+  todayKey: string = getLocalDateKey(new Date())
+): {
   todayAmount: number;
   todayQuantities: Record<string, number>;
 } {
   if (!account || !account.logs || account.logs.length === 0) {
     return { todayAmount: 0, todayQuantities: {} };
   }
-  const todayKey = getLocalDateKey(new Date());
   let todayAmount = 0;
   const todayQuantities: Record<string, number> = {};
 
@@ -2681,7 +2683,7 @@ function ProductIconBadge({
   size = 'md',
 }: {
   productName: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
 }) {
   const normalized = productName.toLocaleUpperCase('tr-TR');
   let IconComponent = Package;
@@ -2756,8 +2758,14 @@ function ProductIconBadge({
     toneClasses = 'border-emerald-200 bg-emerald-50 text-emerald-700';
   }
 
-  const boxClass = size === 'sm' ? 'h-8 w-8 rounded-lg' : 'h-10 w-10 rounded-xl';
-  const iconClass = size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
+  const boxClass =
+    size === 'lg'
+      ? 'h-11 w-11 rounded-xl'
+      : size === 'sm'
+        ? 'h-8 w-8 rounded-lg'
+        : 'h-10 w-10 rounded-xl';
+  const iconClass =
+    size === 'lg' ? 'h-6 w-6' : size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
 
   return (
     <span
@@ -3613,23 +3621,75 @@ function ProductEntryCard({
       }
       className="theme-card flex h-full flex-col justify-between overflow-hidden rounded-lg border p-2.5 transition-all"
     >
-      <div>
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <ProductIconBadge productName={product.name} size="sm" />
-            <div
-              className="min-w-0 flex-1 line-clamp-2 break-words text-[13px] sm:text-sm font-extrabold leading-tight tracking-tight text-slate-900"
-              title={uppercaseProductName}
-            >
-              {uppercaseProductName}
-            </div>
-          </div>
+      <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 flex-col items-center gap-1">
+          <ProductIconBadge productName={product.name} size="lg" />
           <div
             style={{ color: 'var(--theme-accent-text, #065f46)' }}
-            className="shrink-0 pt-0.5 text-right font-mono text-xs sm:text-[13px] font-extrabold tabular-nums whitespace-nowrap"
+            className="text-center font-mono text-[11px] font-extrabold leading-none tabular-nums whitespace-nowrap"
           >
             {formatCurrency(product.price)}
           </div>
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div
+            className="break-words text-[15px] sm:text-base font-black leading-tight tracking-tight text-slate-950"
+            title={uppercaseProductName}
+          >
+            {uppercaseProductName}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-2 border-t border-slate-100 pt-2">
+        <div className="flex items-center justify-between gap-1">
+          <button
+            type="button"
+            disabled={isLocked || todayQty <= minTodayQty}
+            onClick={() => handleStep(-1)}
+            aria-label={`${product.name} 1 azalt`}
+            className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+
+          <input
+            type="number"
+            step="1"
+            min={minTodayQty}
+            disabled={isLocked}
+            value={inputText}
+            onChange={(e) => {
+              const val = e.target.value;
+              setInputText(val);
+              if (val !== '' && val !== '-') {
+                const parsed = Number(val);
+                if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed >= minTodayQty) {
+                  onChangeTodayQty(parsed);
+                }
+              }
+            }}
+            onBlur={(e) => commitTypedValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitTypedValue(inputText);
+              }
+            }}
+            aria-label={`${product.name} bugünkü adet`}
+            className="h-7 w-full min-w-0 rounded-md border border-slate-300 bg-slate-50 px-1 text-center font-mono text-sm font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+          />
+
+          <button
+            type="button"
+            disabled={isLocked}
+            onClick={() => handleStep(1)}
+            aria-label={`${product.name} 1 artır`}
+            className="theme-accent-btn flex h-7 w-8 shrink-0 items-center justify-center rounded-md border transition-all disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] font-medium text-slate-600">
@@ -3640,55 +3700,6 @@ function ProductEntryCard({
             Top: <span className="font-mono font-bold text-slate-950 tabular-nums">{totalQty}</span> {product.unit}
           </span>
         </div>
-      </div>
-
-      <div className="mt-2 flex items-center justify-between gap-1 border-t border-slate-100 pt-2">
-        <button
-          type="button"
-          disabled={isLocked || todayQty <= minTodayQty}
-          onClick={() => handleStep(-1)}
-          aria-label={`${product.name} 1 azalt`}
-          className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Minus className="h-3.5 w-3.5" />
-        </button>
-
-        <input
-          type="number"
-          step="1"
-          min={minTodayQty}
-          disabled={isLocked}
-          value={inputText}
-          onChange={(e) => {
-            const val = e.target.value;
-            setInputText(val);
-            if (val !== '' && val !== '-') {
-              const parsed = Number(val);
-              if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed >= minTodayQty) {
-                onChangeTodayQty(parsed);
-              }
-            }
-          }}
-          onBlur={(e) => commitTypedValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              commitTypedValue(inputText);
-            }
-          }}
-          aria-label={`${product.name} bugünkü adet`}
-          className="h-7 w-full min-w-0 rounded-md border border-slate-300 bg-slate-50 px-1 text-center font-mono text-sm font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
-        />
-
-        <button
-          type="button"
-          disabled={isLocked}
-          onClick={() => handleStep(1)}
-          aria-label={`${product.name} 1 artır`}
-          className="theme-accent-btn flex h-7 w-8 shrink-0 items-center justify-center rounded-md border transition-all disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
       </div>
     </div>
   );
@@ -3789,6 +3800,7 @@ function LedgerWorkspace({
   products,
   people,
   selectedPersonId,
+  currentDateKey,
   onSelectPerson,
   onSetTodayProductQty,
   onAddCashCharge,
@@ -3801,6 +3813,7 @@ function LedgerWorkspace({
   products: Product[];
   people: Person[];
   selectedPersonId: string;
+  currentDateKey: string;
   onSelectPerson: (personId: string) => void;
   onSetTodayProductQty: (personId: string, productId: string, targetTodayQty: number) => void;
   onAddCashCharge: (personId: string, amount: number) => void;
@@ -3830,7 +3843,7 @@ function LedgerWorkspace({
     for (const person of people) {
       const account = period.accounts[person.id];
       const totals = getAccountTotals(account);
-      const todayStats = getAccountTodayStats(account);
+      const todayStats = getAccountTodayStats(account, currentDateKey);
 
       totalTodayAmount += todayStats.todayAmount;
       totalGross += totals.grossTotal;
@@ -3850,7 +3863,7 @@ function LedgerWorkspace({
       totalPaid,
       totalPending,
     };
-  }, [people, period, isPeriodClosed]);
+  }, [people, period, isPeriodClosed, currentDateKey]);
 
   const filteredPeople = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase('tr-TR');
@@ -3948,7 +3961,7 @@ function LedgerWorkspace({
                 filteredPeople.map((person) => {
                   const account = period.accounts[person.id];
                   const totals = getAccountTotals(account);
-                  const todayStats = getAccountTodayStats(account);
+                  const todayStats = getAccountTodayStats(account, currentDateKey);
                   const isExpanded = expandedPersonId === person.id;
                   const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
                   const hasTodayActivity =
@@ -5333,6 +5346,7 @@ export default function App() {
   const [appState, setAppState] = useState<AppState | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('ledger');
   const [ledgerResetKey, setLedgerResetKey] = useState<number>(0);
+  const [currentDateKey, setCurrentDateKey] = useState<string>(() => getLocalDateKey(new Date()));
   const [selectedPersonId, setSelectedPersonId] = useState<string>('');
   const [justSaved, setJustSaved] = useState<boolean>(false);
   const [isExportingDailyList, setIsExportingDailyList] = useState<boolean>(false);
@@ -5421,6 +5435,59 @@ export default function App() {
     const timer = window.setTimeout(() => setBackupSuccessBanner(null), 2000);
     return () => window.clearTimeout(timer);
   }, [backupSuccessBanner]);
+
+  useEffect(() => {
+    let midnightTimer: number | undefined;
+
+    const checkAndRolloverDay = () => {
+      const nextKey = getLocalDateKey(new Date());
+      setCurrentDateKey((prevKey) => {
+        if (prevKey === nextKey) return prevKey;
+        const snapshot = stateRef.current;
+        if (snapshot) {
+          saveAppState(snapshot);
+        }
+        return nextKey;
+      });
+    };
+
+    const scheduleNextMidnight = () => {
+      const now = new Date();
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        0,
+        150
+      );
+      const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
+      midnightTimer = window.setTimeout(() => {
+        checkAndRolloverDay();
+        scheduleNextMidnight();
+      }, delayMs);
+    };
+
+    scheduleNextMidnight();
+    const intervalId = window.setInterval(checkAndRolloverDay, 30_000);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkAndRolloverDay();
+      }
+    };
+    window.addEventListener('focus', checkAndRolloverDay);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      if (midnightTimer !== undefined) {
+        window.clearTimeout(midnightTimer);
+      }
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', checkAndRolloverDay);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, []);
 
   const currentBusinessSig = useMemo(
     () => (appState ? getBusinessDataSignature(appState) : ''),
@@ -7047,6 +7114,7 @@ export default function App() {
             products={appState.products}
             people={appState.people}
             selectedPersonId={selectedPersonId}
+            currentDateKey={currentDateKey}
             onSelectPerson={setSelectedPersonId}
             onSetTodayProductQty={handleSetTodayProductQty}
             onAddCashCharge={handleAddCashCharge}
