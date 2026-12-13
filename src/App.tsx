@@ -38,6 +38,7 @@ import {
   Save,
   Search,
   ShieldCheck,
+  Smartphone,
   Tags,
   Ticket,
   Trash2,
@@ -411,9 +412,12 @@ function formatDateTime(iso: string): string {
 }
 
 function normalizeTurkishPhone(rawPhone: string): string | null {
-  const digits = rawPhone.replace(/\D/g, '');
+  let digits = rawPhone.replace(/\D/g, '');
   if (!digits || /^0+$/.test(digits)) return null;
 
+  if (digits.startsWith('0090') && digits.length >= 14) {
+    digits = digits.slice(2);
+  }
   if (digits.length === 10 && digits.startsWith('5')) {
     return `90${digits}`;
   }
@@ -638,16 +642,42 @@ const THEME_STORAGE_KEY = 'esnaf_defteri_theme_v1';
 const APP_LOGO_PATH = './assets/aistudio/image_e3d32ef4.png';
 const PRIMARY_OWNER_EMAIL = 'hamza.alsac42@gmail.com';
 
+type EntryMode = 'web' | 'mobile-whatsapp';
+
+function detectMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isMobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const isCoarsePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const isSmallViewport = window.innerWidth <= 768;
+  return isMobileUa || (isCoarsePointer && window.innerWidth <= 1024) || isSmallViewport;
+}
+
 function loadWhatsAppSentSession(): Record<string, string> {
   try {
     const raw = localStorage.getItem(WHATSAPP_SENT_SESSION_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const todayKey = getLocalDateKey(new Date());
     const result: Record<string, string> = {};
+    let hadExpired = false;
     for (const [key, val] of Object.entries(parsed)) {
       if (typeof val === 'string') {
-        result[key] = val;
+        if (getLocalDateKey(val) === todayKey) {
+          result[key] = val;
+        } else {
+          hadExpired = true;
+        }
+      }
+    }
+    if (hadExpired) {
+      if (Object.keys(result).length === 0) {
+        localStorage.removeItem(WHATSAPP_SENT_SESSION_KEY);
+      } else {
+        localStorage.setItem(WHATSAPP_SENT_SESSION_KEY, JSON.stringify(result));
       }
     }
     return result;
@@ -676,15 +706,17 @@ interface DailySessionRecord {
   email: string;
   displayName: string | null;
   dateKey: string;
+  entryMode?: EntryMode;
 }
 
-function saveDailySession(user: AuthUser): void {
+function saveDailySession(user: AuthUser, entryMode: EntryMode = 'web'): void {
   if (!user.email) return;
   try {
     const record: DailySessionRecord = {
       email: normalizeEmail(user.email),
       displayName: user.displayName ?? null,
       dateKey: getLocalDateKey(new Date()),
+      entryMode,
     };
     localStorage.setItem(DAILY_SESSION_KEY, JSON.stringify(record));
   } catch {
@@ -692,7 +724,9 @@ function saveDailySession(user: AuthUser): void {
   }
 }
 
-function loadValidDailySession(state?: AppState | null): AuthUser | null {
+function loadValidDailySession(
+  state?: AppState | null
+): { user: AuthUser; entryMode: EntryMode } | null {
   try {
     const raw = localStorage.getItem(DAILY_SESSION_KEY);
     if (!raw) return null;
@@ -706,8 +740,11 @@ function loadValidDailySession(state?: AppState | null): AuthUser | null {
       return null;
     }
     return {
-      email: parsed.email,
-      displayName: parsed.displayName ?? null,
+      user: {
+        email: parsed.email,
+        displayName: parsed.displayName ?? null,
+      },
+      entryMode: parsed.entryMode === 'mobile-whatsapp' ? 'mobile-whatsapp' : 'web',
     };
   } catch {
     return null;
@@ -2749,14 +2786,18 @@ function LoginGate({
   theme,
   onLogin,
   isBusy,
+  loginMode,
   statusText,
   errorMessage,
+  isMobileDevice,
 }: {
   theme: AppTheme;
-  onLogin: () => void;
+  onLogin: (mode: EntryMode) => void;
   isBusy: boolean;
+  loginMode: EntryMode | null;
   statusText: string | null;
   errorMessage: string | null;
+  isMobileDevice: boolean;
 }) {
   const themeVars = {
     '--theme-bg': theme.canvasBg,
@@ -2820,15 +2861,39 @@ function LoginGate({
           )}
 
           <GoogleSignInButton
-            onClick={onLogin}
+            onClick={() => onLogin('web')}
             disabled={isBusy}
             fullWidth
             label={
-              isBusy
+              isBusy && loginMode === 'web'
                 ? statusText ?? 'Giriş yapılıyor...'
-                : 'Gmail ile Giriş Yap'
+                : isMobileDevice
+                  ? 'Gmail ile Giriş Yap (Web Sitesi)'
+                  : 'Gmail ile Giriş Yap'
             }
           />
+
+          {isMobileDevice && (
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onLogin('mobile-whatsapp')}
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white shadow-xs transition-colors hover:bg-emerald-800 active:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Smartphone className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                <MessageCircle className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {isBusy && loginMode === 'mobile-whatsapp'
+                    ? statusText ?? 'Mobil ekran açılıyor...'
+                    : 'Mobil WhatsApp Mesaj Ekranına Gir'}
+                </span>
+              </button>
+              <p className="mt-2 text-center text-xs leading-relaxed text-slate-500">
+                Yalnızca isim, kalan hesap ve tek tuşla WhatsApp gönderim ekranını açar. Tam uygulama için yukarıdaki web girişini kullanın.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -4758,6 +4823,7 @@ function AccountsView({
   period,
   people,
   products,
+  currentDateKey,
   whatsappSentMap,
   lastWhatsAppSentByPerson,
   onUpdatePaidAmount,
@@ -4771,6 +4837,7 @@ function AccountsView({
   period: Period;
   people: Person[];
   products: Product[];
+  currentDateKey: string;
   whatsappSentMap: Record<string, string>;
   lastWhatsAppSentByPerson: Record<string, string>;
   onUpdatePaidAmount: (personId: string, paidAmount: number) => void;
@@ -5055,6 +5122,9 @@ function AccountsView({
                   const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
                   const waUrl = buildWhatsAppUrl(person.phone, totals.remaining);
                   const waSentAt = whatsappSentMap[`${period.id}:${person.id}`];
+                  const isWaSentToday = Boolean(
+                    waSentAt && getLocalDateKey(waSentAt) === currentDateKey
+                  );
                   const lastGlobalWaSentAt = lastWhatsAppSentByPerson[person.id];
                   const isChecked = selectedSet.has(person.id);
 
@@ -5140,7 +5210,7 @@ function AccountsView({
                           <div className="flex flex-col items-end gap-1">
                             <div className="flex flex-wrap items-center justify-end gap-1.5">
                               {waUrl ? (
-                                waSentAt ? (
+                                isWaSentToday ? (
                                   <>
                                     <span
                                       title={`Gönderim zamanı: ${formatDateTime(waSentAt)}`}
@@ -6756,6 +6826,296 @@ function HistoryView({
   );
 }
 
+function MobileWhatsAppView({
+  period,
+  people,
+  currentDateKey,
+  whatsappSentMap,
+  lastWhatsAppSentByPerson,
+  onMarkWhatsAppSent,
+  onLogout,
+  driveSyncError,
+  isSyncingDrive,
+  onSyncFromAlert,
+  currentTheme,
+}: {
+  period: Period;
+  people: Person[];
+  currentDateKey: string;
+  whatsappSentMap: Record<string, string>;
+  lastWhatsAppSentByPerson: Record<string, string>;
+  onMarkWhatsAppSent: (personId: string) => void;
+  onLogout: () => void;
+  driveSyncError: string | null;
+  isSyncingDrive: boolean;
+  onSyncFromAlert: () => void;
+  currentTheme: AppTheme;
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [onlyDebtors, setOnlyDebtors] = useState(false);
+
+  const sortedPeople = useMemo(
+    () => [...people].sort((a, b) => a.orderNo - b.orderNo),
+    [people]
+  );
+
+  const filteredPeople = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sortedPeople.filter((person) => {
+      const account = period.accounts[person.id];
+      const totals = getAccountTotals(account);
+      if (onlyDebtors && totals.remaining <= 0) return false;
+      if (!q) return true;
+      return (
+        person.name.toLowerCase().includes(q) ||
+        person.phone.toLowerCase().includes(q) ||
+        String(person.orderNo).includes(q)
+      );
+    });
+  }, [sortedPeople, period.accounts, onlyDebtors, searchQuery]);
+
+  const totalRemaining = useMemo(
+    () =>
+      filteredPeople.reduce((sum, person) => {
+        const totals = getAccountTotals(period.accounts[person.id]);
+        return sum + totals.remaining;
+      }, 0),
+    [filteredPeople, period.accounts]
+  );
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden bg-slate-50 text-slate-900">
+      <header
+        className="theme-header-surface sticky top-0 z-30 flex h-14 items-center justify-between gap-3 px-4 text-white shadow-sm"
+        style={{ borderBottom: `1px solid ${currentTheme.logoRing}` }}
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div
+            className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border"
+            style={{
+              backgroundColor: currentTheme.logoBg,
+              borderColor: currentTheme.logoRing,
+            }}
+          >
+            <img
+              src={APP_LOGO_PATH}
+              alt="Esnaf Defteri"
+              style={{ filter: currentTheme.logoFilter }}
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-extrabold leading-tight text-white">
+              WhatsApp Mesajları
+            </div>
+            <div className="truncate text-[11px] font-medium leading-tight text-white/80">
+              {period.label}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-white/20 active:bg-white/25"
+        >
+          <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Çıkış</span>
+        </button>
+      </header>
+
+      <main className="mx-auto w-full max-w-lg px-4 pb-8 pt-4">
+        {driveSyncError && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900"
+          >
+            <span className="min-w-0 flex-1 leading-snug">{driveSyncError}</span>
+            <button
+              type="button"
+              onClick={onSyncFromAlert}
+              disabled={isSyncingDrive}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white whitespace-nowrap transition-colors hover:bg-amber-800 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isSyncingDrive ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Bağla</span>
+            </button>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="İsim veya soyisim ara..."
+              aria-label="Kişi ara"
+              className="h-11 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Aramayı temizle"
+                className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center rounded-xl bg-slate-200/75 p-1">
+              <button
+                type="button"
+                onClick={() => setOnlyDebtors(false)}
+                className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  !onlyDebtors
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Tümü ({sortedPeople.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyDebtors(true)}
+                className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  onlyDebtors
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Borçlular
+              </button>
+            </div>
+
+            <div className="text-right text-xs text-slate-600 tabular-nums">
+              <span className="font-medium">{filteredPeople.length} kişi</span>
+              <span className="mx-1.5" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-mono font-bold text-slate-900">
+                {formatCurrency(totalRemaining)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {filteredPeople.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-500">
+              {sortedPeople.length === 0
+                ? 'Kayıtlı aktif kişi bulunmuyor.'
+                : 'Arama kriterine uygun kişi bulunamadı.'}
+            </div>
+          ) : (
+            filteredPeople.map((person) => {
+              const account = period.accounts[person.id];
+              const totals = getAccountTotals(account);
+              const waUrl = buildWhatsAppUrl(person.phone, totals.remaining);
+              const waSentAt = whatsappSentMap[`${period.id}:${person.id}`];
+              const isSentToday = Boolean(
+                waSentAt && getLocalDateKey(waSentAt) === currentDateKey
+              );
+              const lastGlobalWaSentAt = lastWhatsAppSentByPerson[person.id];
+
+              return (
+                <article
+                  key={person.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-base font-bold leading-snug text-slate-950 break-words">
+                        {person.name}
+                      </h2>
+                      <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                        <span className="font-mono">#{person.orderNo}</span>
+                        <span className="mx-1.5" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="font-mono">
+                          {person.phone || 'Telefon girilmedi'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-right">
+                      <div className="text-[11px] font-medium text-slate-500">
+                        Kalan Hesap
+                      </div>
+                      <div
+                        className={`font-mono text-lg font-extrabold leading-tight tabular-nums whitespace-nowrap ${
+                          totals.remaining > 0 ? 'text-red-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatCurrency(totals.remaining)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 border-t border-slate-100 pt-3">
+                    {waUrl ? (
+                      <a
+                        href={waUrl}
+                        onClick={() => onMarkWhatsAppSent(person.id)}
+                        className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold whitespace-nowrap transition-colors active:scale-[0.99] ${
+                          isSentToday
+                            ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                        }`}
+                      >
+                        {isSentToday ? (
+                          <>
+                            <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Tekrar Gönder</span>
+                          </>
+                        ) : (
+                          <>
+                            <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>WhatsApp Gönder</span>
+                          </>
+                        )}
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="flex min-h-[46px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm font-medium text-slate-400 whitespace-nowrap"
+                      >
+                        <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Telefon Kayıtlı Değil</span>
+                      </button>
+                    )}
+
+                    <div className="mt-2 text-center text-xs text-slate-500 tabular-nums">
+                      Son mesaj gönderim tarihi:{' '}
+                      <span className="font-medium text-slate-700">
+                        {lastGlobalWaSentAt
+                          ? formatDateTime(lastGlobalWaSentAt)
+                          : 'Henüz gönderilmedi'}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
 // ============================================================================
 // 7. ANA UYGULAMA
 // ============================================================================
@@ -6787,10 +7147,13 @@ export default function App() {
     saveThemeId(nextThemeId);
   }, []);
 
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() => detectMobileDevice());
+  const [sessionEntryMode, setSessionEntryMode] = useState<EntryMode>('web');
   const [isSessionUnlocked, setIsSessionUnlocked] = useState<boolean>(false);
   const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(true);
   const [driveUser, setDriveUser] = useState<AuthUser | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  const [loginMode, setLoginMode] = useState<EntryMode | null>(null);
   const [loginStatusText, setLoginStatusText] = useState<string | null>(null);
   const [loginErrorMessage, setLoginErrorMessage] = useState<string | null>(null);
   const [driveAutoSyncEnabled, setDriveAutoSyncEnabled] = useState<boolean>(false);
@@ -6819,9 +7182,26 @@ export default function App() {
   const suppressNextDirtyRef = useRef<boolean>(false);
 
   useEffect(() => {
+    const syncDeviceKind = () => {
+      const mobile = detectMobileDevice();
+      setIsMobileDevice(mobile);
+      if (!mobile) {
+        setSessionEntryMode((prev) => (prev === 'mobile-whatsapp' ? 'web' : prev));
+      }
+    };
+    syncDeviceKind();
+    window.addEventListener('resize', syncDeviceKind);
+    window.addEventListener('orientationchange', syncDeviceKind);
+    return () => {
+      window.removeEventListener('resize', syncDeviceKind);
+      window.removeEventListener('orientationchange', syncDeviceKind);
+    };
+  }, []);
+
+  useEffect(() => {
     const localState = loadAppState();
-    const dailyUser = loadValidDailySession(localState);
-    if (!dailyUser) return;
+    const dailySession = loadValidDailySession(localState);
+    if (!dailySession) return;
 
     const sig = getBusinessDataSignature(localState);
     suppressNextDirtyRef.current = true;
@@ -6830,7 +7210,13 @@ export default function App() {
     lastDriveSyncedSigRef.current = '';
     lastEditAtRef.current = Date.now() - AUTO_SAVE_IDLE_MS;
 
-    setDriveUser(dailyUser);
+    const restoredMode: EntryMode =
+      dailySession.entryMode === 'mobile-whatsapp' && detectMobileDevice()
+        ? 'mobile-whatsapp'
+        : 'web';
+
+    setDriveUser(dailySession.user);
+    setSessionEntryMode(restoredMode);
     setNeedsDriveAuth(true);
     setDriveAutoSyncEnabled(false);
     setIsSessionUnlocked(true);
@@ -6868,6 +7254,8 @@ export default function App() {
         if (snapshot) {
           saveAppState(snapshot);
         }
+        clearWhatsAppSentSession();
+        setWhatsappSentMap({});
         return nextKey;
       });
     };
@@ -7138,12 +7526,23 @@ export default function App() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (requestedMode?: EntryMode) => {
+    const effectiveMode: EntryMode =
+      requestedMode === 'mobile-whatsapp' && detectMobileDevice()
+        ? 'mobile-whatsapp'
+        : requestedMode === 'web'
+          ? 'web'
+          : sessionEntryMode === 'mobile-whatsapp' && detectMobileDevice()
+            ? 'mobile-whatsapp'
+            : 'web';
+
     setIsLoggingIn(true);
+    setLoginMode(effectiveMode);
     setLoginErrorMessage(null);
     setLoginStatusText('Gmail hesabı doğrulanıyor...');
 
     const wasAlreadyUnlocked = isSessionUnlocked && stateRef.current !== null;
+    const previousEmail = driveUser?.email ? normalizeEmail(driveUser.email) : null;
     let verifiedUser: AuthUser | null = null;
     try {
       const result = await googleSignIn({
@@ -7156,6 +7555,7 @@ export default function App() {
         await logout();
         clearDailySession();
         setDriveUser(null);
+        setSessionEntryMode('web');
         setIsSessionUnlocked(false);
         setNeedsDriveAuth(true);
         setAppState(null);
@@ -7166,7 +7566,7 @@ export default function App() {
       }
 
       verifiedUser = result.user;
-      saveDailySession(result.user);
+      saveDailySession(result.user, effectiveMode);
 
       setLoginStatusText('Google Drive kontrol ediliyor...');
       const existingDriveFile = await findPrimaryDriveFile();
@@ -7230,12 +7630,18 @@ export default function App() {
       lastEditAtRef.current = Date.now();
 
       setDriveUser(result.user);
+      setSessionEntryMode(effectiveMode);
       setIsSessionUnlocked(true);
       setNeedsDriveAuth(false);
       setAppState(loadedState);
       if (!wasAlreadyUnlocked) {
-        clearWhatsAppSentSession();
-        setWhatsappSentMap({});
+        const nextEmail = normalizeEmail(userEmail);
+        if (previousEmail && previousEmail !== nextEmail) {
+          clearWhatsAppSentSession();
+          setWhatsappSentMap({});
+        } else {
+          setWhatsappSentMap(loadWhatsAppSentSession());
+        }
         setSelectedPersonId(loadedState.people[0]?.id ?? '');
       }
       setLastDriveSavedAt(driveSavedAt);
@@ -7248,6 +7654,7 @@ export default function App() {
         await logout();
         driveFileIdRef.current = null;
         setDriveUser(null);
+        setSessionEntryMode('web');
         setIsSessionUnlocked(false);
         setNeedsDriveAuth(true);
         setAppState(null);
@@ -7265,13 +7672,14 @@ export default function App() {
       }
     } finally {
       setIsLoggingIn(false);
+      setLoginMode(null);
       setLoginStatusText(null);
     }
   };
 
   const handleSyncFromAlert = () => {
     if (needsDriveAuth) {
-      void handleGoogleSignIn();
+      void handleGoogleSignIn(sessionEntryMode);
       return;
     }
     if (!driveAutoSyncEnabled) {
@@ -7287,13 +7695,12 @@ export default function App() {
     }
     await logout();
     clearDailySession();
-    clearWhatsAppSentSession();
-    setWhatsappSentMap({});
     driveFileIdRef.current = null;
     lastSavedSigRef.current = '';
     lastDriveSyncedSigRef.current = '';
     prevSigRef.current = '';
     setDriveUser(null);
+    setSessionEntryMode('web');
     setIsSessionUnlocked(false);
     setNeedsDriveAuth(true);
     setAppState(null);
@@ -8020,17 +8427,23 @@ export default function App() {
       saveWhatsAppSentSession(next);
       return next;
     });
-    setAppState((prev) =>
-      prev
-        ? {
-            ...prev,
-            lastWhatsAppSentByPerson: {
-              ...(prev.lastWhatsAppSentByPerson ?? {}),
-              [personId]: sentAt,
-            },
-          }
-        : prev
-    );
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const nextState: AppState = {
+        ...prev,
+        lastWhatsAppSentByPerson: {
+          ...(prev.lastWhatsAppSentByPerson ?? {}),
+          [personId]: sentAt,
+        },
+      };
+      const { savedAt, saveCount } = saveAppState(nextState);
+      lastSavedSigRef.current = getBusinessDataSignature(nextState);
+      return {
+        ...nextState,
+        lastSavedAt: savedAt,
+        saveCount,
+      };
+    });
   };
 
   const createNextPeriodFrom = (
@@ -8373,11 +8786,33 @@ export default function App() {
     return (
       <LoginGate
         theme={currentTheme}
-        onLogin={() => void handleGoogleSignIn()}
+        onLogin={(mode) => void handleGoogleSignIn(mode)}
         isBusy={isLoggingIn}
+        loginMode={loginMode}
         statusText={loginStatusText}
         errorMessage={loginErrorMessage}
+        isMobileDevice={isMobileDevice}
       />
+    );
+  }
+
+  if (sessionEntryMode === 'mobile-whatsapp' && isMobileDevice) {
+    return (
+      <div style={themeVars}>
+        <MobileWhatsAppView
+          period={activePeriod}
+          people={activePeople}
+          currentDateKey={currentDateKey}
+          whatsappSentMap={whatsappSentMap}
+          lastWhatsAppSentByPerson={appState.lastWhatsAppSentByPerson ?? {}}
+          onMarkWhatsAppSent={handleMarkWhatsAppSent}
+          onLogout={() => void handleGoogleLogout()}
+          driveSyncError={driveSyncError}
+          isSyncingDrive={isLoggingIn || isDriveSyncing}
+          onSyncFromAlert={handleSyncFromAlert}
+          currentTheme={currentTheme}
+        />
+      </div>
     );
   }
 
@@ -8558,6 +8993,7 @@ export default function App() {
             period={activePeriod}
             people={activePeople}
             products={appState.products}
+            currentDateKey={currentDateKey}
             whatsappSentMap={whatsappSentMap}
             lastWhatsAppSentByPerson={appState.lastWhatsAppSentByPerson ?? {}}
             onUpdatePaidAmount={handleUpdatePaidAmount}
