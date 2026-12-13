@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Archive,
   Banknote,
   BookOpenCheck,
   Check,
@@ -28,9 +29,11 @@ import {
   Minus,
   Package,
   Palette,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
   Sandwich,
   Save,
   Search,
@@ -83,6 +86,8 @@ export interface Person {
   orderNo: number;
   name: string;
   phone: string;
+  isArchived?: boolean;
+  archivedAt?: string;
 }
 
 export interface LedgerLogEntry {
@@ -435,6 +440,135 @@ function buildWhatsAppUrl(phone: string, remainingBalance: number): string | nul
   return `whatsapp://send?phone=${normalized}&text=${text}`;
 }
 
+function roundQty(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 10000) / 10000;
+}
+
+function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+function formatQtyDisplay(qty: number): string {
+  const rounded = roundQty(qty);
+  return new Intl.NumberFormat('tr-TR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4,
+  }).format(rounded);
+}
+
+function formatQtyForInput(qty: number): string {
+  const rounded = roundQty(qty);
+  return String(rounded).replace('.', ',');
+}
+
+function parseDecimalQtyInput(raw: string): number | null {
+  const normalized = raw.trim().replace(/\s+/g, '').replace(',', '.');
+  if (
+    normalized === '' ||
+    normalized === '.' ||
+    normalized === '-' ||
+    normalized === '+.'
+  ) {
+    return null;
+  }
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null;
+  }
+  return roundQty(parsed);
+}
+
+function isFisProduct(productName: string): boolean {
+  const norm = normalizeProductSortText(productName);
+  return /\bfis\b/.test(norm);
+}
+
+function recomputeAccountAggregatesFromLogs(logs: LedgerLogEntry[]): {
+  quantities: Record<string, number>;
+  productsTotalAmount: number;
+} {
+  const quantities: Record<string, number> = {};
+  let productsTotalAmount = 0;
+
+  for (const log of logs) {
+    const nextQty = roundQty((quantities[log.productId] ?? 0) + log.deltaQty);
+    if (nextQty > 0) {
+      quantities[log.productId] = nextQty;
+    } else {
+      delete quantities[log.productId];
+    }
+    productsTotalAmount = roundMoney(productsTotalAmount + log.totalAmount);
+  }
+
+  return {
+    quantities,
+    productsTotalAmount: Math.max(0, productsTotalAmount),
+  };
+}
+
+function sanitizeAccountLogs(logs: LedgerLogEntry[]): {
+  logs: LedgerLogEntry[];
+  changed: boolean;
+} {
+  if (!logs || logs.length === 0) {
+    return { logs: [], changed: false };
+  }
+
+  const hasAnyNegative = logs.some((l) => l.deltaQty <= 0 || l.totalAmount < 0);
+  if (!hasAnyNegative) {
+    return { logs, changed: false };
+  }
+
+  // Kronolojik sırayla işleyerek eski negatif düzeltmeleri kendi pozitif girişlerinden düş;
+  // karşılığı olmayan yetim negatif kayıtları tamamen temizle.
+  const chronological = [...logs].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+  );
+  const cleanedChronological: LedgerLogEntry[] = [];
+
+  for (const log of chronological) {
+    if (log.deltaQty > 0 && log.totalAmount >= 0) {
+      cleanedChronological.push({
+        ...log,
+        deltaQty: roundQty(log.deltaQty),
+        totalAmount: roundMoney(log.totalAmount),
+      });
+      continue;
+    }
+
+    if (log.deltaQty < 0) {
+      let toDeduct = Math.abs(log.deltaQty);
+      for (let i = cleanedChronological.length - 1; i >= 0 && toDeduct > 0; i -= 1) {
+        const prev = cleanedChronological[i];
+        if (prev.productId !== log.productId || prev.deltaQty <= 0) continue;
+        const take = Math.min(prev.deltaQty, toDeduct);
+        const remainingQty = roundQty(prev.deltaQty - take);
+        toDeduct = roundQty(toDeduct - take);
+        if (remainingQty <= 0) {
+          cleanedChronological.splice(i, 1);
+        } else {
+          cleanedChronological[i] = {
+            ...prev,
+            deltaQty: remainingQty,
+            totalAmount: roundMoney(remainingQty * prev.unitPrice),
+          };
+        }
+      }
+    }
+  }
+
+  cleanedChronological.sort(
+    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+  );
+
+  return {
+    logs: cleanedChronological,
+    changed: true,
+  };
+}
+
 function getAccountTotals(account?: PersonPeriodAccount): {
   carryOver: number;
   productsTotal: number;
@@ -451,11 +585,11 @@ function getAccountTotals(account?: PersonPeriodAccount): {
       remaining: 0,
     };
   }
-  const carryOver = account.carryOverBalance || 0;
-  const productsTotal = account.productsTotalAmount || 0;
-  const grossTotal = carryOver + productsTotal;
-  const paid = account.paidAmount || 0;
-  const remaining = grossTotal - paid;
+  const carryOver = roundMoney(account.carryOverBalance || 0);
+  const productsTotal = roundMoney(account.productsTotalAmount || 0);
+  const grossTotal = roundMoney(carryOver + productsTotal);
+  const paid = roundMoney(account.paidAmount || 0);
+  const remaining = roundMoney(grossTotal - paid);
   return { carryOver, productsTotal, grossTotal, paid, remaining };
 }
 
@@ -483,9 +617,10 @@ function getAccountTodayStats(
 
   for (const log of account.logs) {
     if (getLocalDateKey(log.timestamp) === todayKey) {
-      todayAmount += log.totalAmount;
-      todayQuantities[log.productId] =
-        (todayQuantities[log.productId] ?? 0) + log.deltaQty;
+      todayAmount = roundMoney(todayAmount + log.totalAmount);
+      todayQuantities[log.productId] = roundQty(
+        (todayQuantities[log.productId] ?? 0) + log.deltaQty
+      );
     }
   }
 
@@ -1022,13 +1157,20 @@ function normalizeAndMigrateState(parsed: AppState): {
 } {
   const needsRosterMigration = (parsed.rosterVersion ?? 1) < CURRENT_ROSTER_VERSION;
   const needsCatalogMigration = (parsed.catalogVersion ?? 1) < CURRENT_CATALOG_VERSION;
-  const nextPeople = needsRosterMigration ? createInitialPeople() : parsed.people;
+  const nextPeople: Person[] = (needsRosterMigration ? createInitialPeople() : parsed.people).map(
+    (person) => ({
+      ...person,
+      isArchived: Boolean(person.isArchived),
+      archivedAt: person.isArchived ? person.archivedAt : undefined,
+    })
+  );
   const nextProducts = needsCatalogMigration ? [...INITIAL_PRODUCTS] : parsed.products;
 
   const nextLastWhatsAppByPerson: Record<string, string> = {
     ...(parsed.lastWhatsAppSentByPerson ?? {}),
   };
 
+  let accountsSanitized = false;
   let activePeriodId = parsed.activePeriodId;
   const migratedPeriods = parsed.periods.map((period) => {
     let updatedPeriod = period;
@@ -1066,7 +1208,39 @@ function normalizeAndMigrateState(parsed: AppState): {
           nextLastWhatsAppByPerson[personId] = legacyWaSentAt;
         }
       }
-      sanitizedAccounts[personId] = cleanAcc;
+
+      const rawLogs = Array.isArray(cleanAcc.logs) ? cleanAcc.logs : [];
+      const { logs: sanitizedLogs, changed: logsChanged } = sanitizeAccountLogs(rawLogs);
+      const hasLegacyOrCorruptTotals =
+        logsChanged ||
+        (cleanAcc.productsTotalAmount ?? 0) < 0 ||
+        Object.values(cleanAcc.quantities ?? {}).some((q) => (q ?? 0) < 0) ||
+        (sanitizedLogs.length === 0 && (cleanAcc.productsTotalAmount ?? 0) !== 0 &&
+          Object.values(cleanAcc.quantities ?? {}).every((q) => (q ?? 0) <= 0));
+
+      if (hasLegacyOrCorruptTotals || sanitizedLogs.length > 0) {
+        const recomputed = recomputeAccountAggregatesFromLogs(sanitizedLogs);
+        if (
+          logsChanged ||
+          Math.abs((cleanAcc.productsTotalAmount ?? 0) - recomputed.productsTotalAmount) > 0.009 ||
+          cleanAcc.productsTotalAmount < 0
+        ) {
+          accountsSanitized = true;
+        }
+        sanitizedAccounts[personId] = {
+          ...cleanAcc,
+          logs: sanitizedLogs,
+          quantities: recomputed.quantities,
+          productsTotalAmount: recomputed.productsTotalAmount,
+        };
+      } else {
+        sanitizedAccounts[personId] = {
+          ...cleanAcc,
+          logs: [],
+          quantities: {},
+          productsTotalAmount: 0,
+        };
+      }
     }
 
     if (needsRosterMigration) {
@@ -1093,10 +1267,12 @@ function normalizeAndMigrateState(parsed: AppState): {
   });
 
   const authorizedEmails = getAuthorizedEmails(parsed);
-  const singleOpenPeriods = enforceSingleOpenPeriod(
-    sortPeriodsChronologically(migratedPeriods, false),
-    activePeriodId
-  );
+  const sortedPeriods = sortPeriodsChronologically(migratedPeriods, false);
+  const cascadedSanitizedPeriods =
+    accountsSanitized && sortedPeriods.length > 1
+      ? recalculateSubsequentCarryOvers(sortedPeriods, sortedPeriods[0].id, nextPeople)
+      : sortedPeriods;
+  const singleOpenPeriods = enforceSingleOpenPeriod(cascadedSanitizedPeriods, activePeriodId);
 
   const migratedState: AppState = {
     ...parsed,
@@ -1112,7 +1288,7 @@ function normalizeAndMigrateState(parsed: AppState): {
 
   return {
     state: migratedState,
-    changed: needsRosterMigration || needsCatalogMigration,
+    changed: needsRosterMigration || needsCatalogMigration || accountsSanitized,
   };
 }
 
@@ -1691,6 +1867,371 @@ async function exportDailyListToExcel(period: Period, people: Person[]): Promise
   const link = document.createElement('a');
   link.href = url;
   link.download = `esnaf-defteri-gunluk-liste-${dateStamp}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+async function exportMultiPeriodAccountsToExcel(
+  periods: Period[],
+  targetPeople: Person[],
+  currentProducts: Product[],
+  scopeLabel: string
+): Promise<void> {
+  if (targetPeople.length === 0) {
+    throw new Error('Dışa aktarılacak kişi bulunamadı.');
+  }
+
+  const sortedPeriods = sortPeriodsChronologically(periods, false);
+  const sortedPeople = [...targetPeople].sort((a, b) => a.orderNo - b.orderNo);
+
+  const productMap = new Map<string, Product>();
+  for (const prod of currentProducts) {
+    productMap.set(prod.id, prod);
+  }
+  for (const period of sortedPeriods) {
+    for (const snapProd of period.productsSnapshot ?? []) {
+      if (!productMap.has(snapProd.id)) {
+        productMap.set(snapProd.id, snapProd);
+      }
+    }
+    for (const acc of Object.values(period.accounts ?? {})) {
+      for (const log of acc.logs ?? []) {
+        if (!productMap.has(log.productId)) {
+          productMap.set(log.productId, {
+            id: log.productId,
+            name:
+              log.productId === CASH_PRODUCT_ID
+                ? 'NAKİT'
+                : `${log.productName} (Silinen)`,
+            price: log.unitPrice,
+            unit: log.productId === CASH_PRODUCT_ID ? 'TL' : 'Adet',
+          });
+        }
+      }
+    }
+  }
+
+  const regularProducts = sortProductsForDailyEntry(
+    Array.from(productMap.values()).filter((p) => p.id !== CASH_PRODUCT_ID)
+  );
+  const cashProduct = productMap.get(CASH_PRODUCT_ID);
+  const allProducts = cashProduct ? [...regularProducts, cashProduct] : regularProducts;
+
+  const ExcelImport = await import('exceljs');
+  const ExcelModule = ExcelImport as unknown as {
+    Workbook?: new () => import('exceljs').Workbook;
+    default?: { Workbook?: new () => import('exceljs').Workbook };
+  };
+  const WorkbookCtor = ExcelModule.Workbook ?? ExcelModule.default?.Workbook;
+  if (!WorkbookCtor) {
+    throw new Error('Excel oluşturucu yüklenemedi.');
+  }
+
+  const now = new Date();
+  const workbook = new WorkbookCtor();
+  workbook.creator = 'Esnaf Defteri';
+  workbook.created = now;
+
+  const detailSheet = workbook.addWorksheet('Aylık Detay Dökümü', {
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  };
+
+  const baseHeaders = [
+    '#',
+    'AD SOYAD',
+    'DÖNEM (AY/YIL)',
+    'DURUM',
+    'DEVREDEN BAKİYE (TL)',
+    'AYLIK ÜRÜN TUTARI (TL)',
+    'TOPLAM BORÇ (TL)',
+    'AYLIK ÖDENEN TUTAR (TL)',
+    'KALAN BORÇ (TL)',
+  ];
+  const productHeaders = allProducts.map(
+    (p) => `${p.name.toLocaleUpperCase('tr-TR')} (${p.unit})`
+  );
+  const allHeaders = [...baseHeaders, ...productHeaders];
+  const totalColCount = allHeaders.length;
+
+  detailSheet.mergeCells(1, 1, 1, totalColCount);
+  const titleCell = detailSheet.getCell(1, 1);
+  titleCell.value = `ESNAF DEFTERİ · TÜM AYLAR CARİ HESAP VE ÜRÜN DÖKÜMÜ (${scopeLabel.toLocaleUpperCase('tr-TR')})`;
+  titleCell.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B1528' } };
+  titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  detailSheet.getRow(1).height = 24;
+
+  detailSheet.mergeCells(2, 1, 2, totalColCount);
+  const subCell = detailSheet.getCell(2, 1);
+  subCell.value = `OLUŞTURMA TARİHİ: ${formatDateTime(now.toISOString())}  |  KİŞİ SAYISI: ${sortedPeople.length}  |  DÖNEM SAYISI: ${sortedPeriods.length}`;
+  subCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0B1528' } };
+  subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF6F2E5' } };
+  subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  detailSheet.getRow(2).height = 20;
+
+  const headerRow = detailSheet.getRow(3);
+  headerRow.height = 24;
+  allHeaders.forEach((headerText, idx) => {
+    const cell = headerRow.getCell(idx + 1);
+    cell.value = headerText;
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: idx === 0 || idx === 3 ? 'center' : idx >= 4 ? 'right' : 'left',
+      wrapText: true,
+    };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF334155' } },
+      bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
+      left: { style: 'thin', color: { argb: 'FF334155' } },
+      right: { style: 'thin', color: { argb: 'FF334155' } },
+    };
+  });
+
+  let grandProductsTotal = 0;
+  let grandPaidTotal = 0;
+  const grandProductQtys: Record<string, number> = {};
+
+  let rowIdxCounter = 0;
+  for (const person of sortedPeople) {
+    for (const period of sortedPeriods) {
+      const account = period.accounts[person.id];
+      const totals = getAccountTotals(account);
+      const monthLabel =
+        period.month >= 1 && period.month <= 12
+          ? `${TURKISH_MONTHS[period.month - 1]} ${period.year}`
+          : period.label;
+
+      const productQtys = allProducts.map((prod) => {
+        const qty = roundQty(account?.quantities[prod.id] ?? 0);
+        grandProductQtys[prod.id] = roundQty((grandProductQtys[prod.id] ?? 0) + qty);
+        return qty;
+      });
+
+      grandProductsTotal = roundMoney(grandProductsTotal + totals.productsTotal);
+      grandPaidTotal = roundMoney(grandPaidTotal + totals.paid);
+
+      const rowValues: (string | number)[] = [
+        person.orderNo,
+        person.name,
+        monthLabel,
+        period.status === 'closed' || account?.isClosed ? 'Kapalı' : 'Açık',
+        totals.carryOver,
+        totals.productsTotal,
+        totals.grossTotal,
+        totals.paid,
+        totals.remaining,
+        ...productQtys,
+      ];
+
+      const excelRow = detailSheet.addRow(rowValues);
+      excelRow.height = 20;
+      const isAlt = rowIdxCounter % 2 === 1;
+      rowIdxCounter += 1;
+
+      for (let col = 1; col <= totalColCount; col += 1) {
+        const cell = excelRow.getCell(col);
+        cell.border = thinBorder;
+        cell.font = {
+          name: 'Calibri',
+          size: 10,
+          bold: col === 2 || col === 8 || col === 9,
+          color: {
+            argb:
+              col === 9 && totals.remaining > 0
+                ? 'FFB91C1C'
+                : col === 8 && totals.paid > 0
+                  ? 'FF047857'
+                  : 'FF0F172A',
+          },
+        };
+        if (isAlt) {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+        }
+        if (col === 1 || col === 4) {
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        } else if (col >= 5 && col <= 9) {
+          cell.alignment = { vertical: 'middle', horizontal: 'right' };
+          cell.numFmt = '#,##0.00 "TL"';
+        } else if (col >= 10) {
+          cell.alignment = { vertical: 'middle', horizontal: 'right' };
+          cell.numFmt = '#,##0.####';
+        } else {
+          cell.alignment = { vertical: 'middle', horizontal: 'left' };
+        }
+      }
+    }
+  }
+
+  const latestPeriod = sortedPeriods[sortedPeriods.length - 1];
+  const grandCurrentRemaining = sortedPeople.reduce(
+    (sum, p) => roundMoney(sum + getAccountTotals(latestPeriod?.accounts[p.id]).remaining),
+    0
+  );
+
+  const totalRow = detailSheet.addRow([
+    '',
+    'GENEL TOPLAM',
+    `${sortedPeriods.length} Dönem`,
+    '',
+    '',
+    grandProductsTotal,
+    '',
+    grandPaidTotal,
+    grandCurrentRemaining,
+    ...allProducts.map((p) => roundQty(grandProductQtys[p.id] ?? 0)),
+  ]);
+  totalRow.height = 22;
+  for (let col = 1; col <= totalColCount; col += 1) {
+    const cell = totalRow.getCell(col);
+    cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    cell.border = {
+      top: { style: 'medium', color: { argb: 'FF0F172A' } },
+      bottom: { style: 'double', color: { argb: 'FF0F172A' } },
+      left: { style: 'thin', color: { argb: 'FF64748B' } },
+      right: { style: 'thin', color: { argb: 'FF64748B' } },
+    };
+    if (col >= 5 && col <= 9) {
+      cell.alignment = { vertical: 'middle', horizontal: 'right' };
+      cell.numFmt = '#,##0.00 "TL"';
+    } else if (col >= 10) {
+      cell.alignment = { vertical: 'middle', horizontal: 'right' };
+      cell.numFmt = '#,##0.####';
+    } else {
+      cell.alignment = { vertical: 'middle', horizontal: 'left' };
+    }
+  }
+
+  const maxNameLen = sortedPeople.reduce((m, p) => Math.max(m, p.name.length), 14);
+  detailSheet.getColumn(1).width = 6;
+  detailSheet.getColumn(2).width = Math.max(18, maxNameLen + 3);
+  detailSheet.getColumn(3).width = 16;
+  detailSheet.getColumn(4).width = 10;
+  detailSheet.getColumn(5).width = 18;
+  detailSheet.getColumn(6).width = 19;
+  detailSheet.getColumn(7).width = 17;
+  detailSheet.getColumn(8).width = 20;
+  detailSheet.getColumn(9).width = 18;
+  allProducts.forEach((p, idx) => {
+    detailSheet.getColumn(10 + idx).width = Math.max(13, p.name.length + p.unit.length + 5);
+  });
+
+  // 2. Sayfa: Kişi Bazlı Tüm Aylar Özeti
+  const summarySheet = workbook.addWorksheet('Kişi Bazlı Özet', {
+    views: [{ state: 'frozen', ySplit: 2 }],
+  });
+  const summaryHeaders = [
+    '#',
+    'AD SOYAD',
+    'TOPLAM ÜRÜN TUTARI (TL)',
+    'TOPLAM ÖDENEN TUTAR (TL)',
+    'GÜNCEL KALAN BORÇ (TL)',
+    ...productHeaders,
+  ];
+  summarySheet.mergeCells(1, 1, 1, summaryHeaders.length);
+  const sumTitle = summarySheet.getCell(1, 1);
+  sumTitle.value = `ESNAF DEFTERİ · KİŞİ BAZLI TÜM AYLAR ÖZETİ (${scopeLabel.toLocaleUpperCase('tr-TR')})`;
+  sumTitle.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  sumTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B1528' } };
+  sumTitle.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  summarySheet.getRow(1).height = 24;
+
+  const sumHeaderRow = summarySheet.getRow(2);
+  sumHeaderRow.height = 24;
+  summaryHeaders.forEach((h, idx) => {
+    const cell = sumHeaderRow.getCell(idx + 1);
+    cell.value = h;
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: idx === 0 ? 'center' : idx >= 2 ? 'right' : 'left',
+      wrapText: true,
+    };
+    cell.border = thinBorder;
+  });
+
+  sortedPeople.forEach((person, idx) => {
+    let totalProdAmt = 0;
+    let totalPaidAmt = 0;
+    const prodQtys = allProducts.map(() => 0);
+
+    for (const period of sortedPeriods) {
+      const acc = period.accounts[person.id];
+      const totals = getAccountTotals(acc);
+      totalProdAmt = roundMoney(totalProdAmt + totals.productsTotal);
+      totalPaidAmt = roundMoney(totalPaidAmt + totals.paid);
+      allProducts.forEach((p, pIdx) => {
+        prodQtys[pIdx] = roundQty(prodQtys[pIdx] + (acc?.quantities[p.id] ?? 0));
+      });
+    }
+
+    const latestRem = getAccountTotals(latestPeriod?.accounts[person.id]).remaining;
+    const row = summarySheet.addRow([
+      person.orderNo,
+      person.name,
+      totalProdAmt,
+      totalPaidAmt,
+      latestRem,
+      ...prodQtys,
+    ]);
+    row.height = 20;
+    for (let col = 1; col <= summaryHeaders.length; col += 1) {
+      const cell = row.getCell(col);
+      cell.border = thinBorder;
+      if (idx % 2 === 1) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      }
+      if (col === 1) {
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      } else if (col >= 3 && col <= 5) {
+        cell.alignment = { vertical: 'middle', horizontal: 'right' };
+        cell.numFmt = '#,##0.00 "TL"';
+      } else if (col >= 6) {
+        cell.alignment = { vertical: 'middle', horizontal: 'right' };
+        cell.numFmt = '#,##0.####';
+      } else {
+        cell.alignment = { vertical: 'middle', horizontal: 'left' };
+      }
+    }
+  });
+
+  summarySheet.getColumn(1).width = 6;
+  summarySheet.getColumn(2).width = Math.max(18, maxNameLen + 3);
+  summarySheet.getColumn(3).width = 20;
+  summarySheet.getColumn(4).width = 20;
+  summarySheet.getColumn(5).width = 20;
+  allProducts.forEach((p, idx) => {
+    summarySheet.getColumn(6 + idx).width = Math.max(13, p.name.length + p.unit.length + 5);
+  });
+
+  const dateStamp = getLocalDateKey(now);
+  const safeSlug =
+    sortedPeople.length === 1
+      ? normalizeProductSortText(sortedPeople[0].name).replace(/\s+/g, '-') || 'kisi'
+      : sortedPeople.length < 10
+        ? `secili-${sortedPeople.length}-kisi`
+        : 'tum-kisiler';
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `esnaf-defteri-aylik-dokum-${safeSlug}-${dateStamp}.xlsx`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -3571,38 +4112,36 @@ function ProductEntryCard({
   isLocked: boolean;
   onChangeTodayQty: (targetTodayQty: number) => void;
 }) {
-  const [inputText, setInputText] = useState<string>(String(todayQty));
-  const previousQty = totalQty - todayQty;
-  const minTodayQty = -previousQty;
+  const [inputText, setInputText] = useState<string>(() => formatQtyForInput(todayQty));
+  const minTodayQty = 0;
+  const isFis = isFisProduct(product.name);
 
   useEffect(() => {
-    setInputText(String(todayQty));
+    const currentParsed = parseDecimalQtyInput(inputText);
+    if (currentParsed === null || currentParsed !== roundQty(todayQty)) {
+      setInputText(formatQtyForInput(todayQty));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todayQty]);
 
   const commitTypedValue = (raw: string) => {
-    const trimmed = raw.trim();
-    if (trimmed === '' || trimmed === '-') {
-      setInputText(String(todayQty));
+    const parsed = parseDecimalQtyInput(raw);
+    if (parsed === null) {
+      setInputText(formatQtyForInput(todayQty));
       return;
     }
-    const parsed = Number(trimmed.replace(',', '.'));
-    if (!Number.isFinite(parsed)) {
-      setInputText(String(todayQty));
-      return;
-    }
-    const rounded = Math.trunc(parsed);
-    const clamped = Math.max(minTodayQty, rounded);
-    setInputText(String(clamped));
-    if (clamped !== todayQty) {
+    const clamped = Math.max(minTodayQty, parsed);
+    setInputText(formatQtyForInput(clamped));
+    if (clamped !== roundQty(todayQty)) {
       onChangeTodayQty(clamped);
     }
   };
 
   const handleStep = (delta: number) => {
     if (isLocked) return;
-    const next = Math.max(minTodayQty, todayQty + delta);
-    setInputText(String(next));
-    if (next !== todayQty) {
+    const next = Math.max(minTodayQty, roundQty(todayQty + delta));
+    setInputText(formatQtyForInput(next));
+    if (next !== roundQty(todayQty)) {
       onChangeTodayQty(next);
     }
   };
@@ -3644,30 +4183,52 @@ function ProductEntryCard({
 
       <div className="mt-2 border-t border-slate-100 pt-2">
         <div className="flex items-center justify-between gap-1">
+          {isFis && (
+            <button
+              type="button"
+              disabled={isLocked || todayQty <= minTodayQty}
+              onClick={() => handleStep(-100)}
+              aria-label={`${product.name} 100 azalt`}
+              title="100 azalt"
+              className="flex h-7 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-slate-100 px-1.5 font-mono text-[11px] font-bold text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              -100
+            </button>
+          )}
+
           <button
             type="button"
             disabled={isLocked || todayQty <= minTodayQty}
             onClick={() => handleStep(-1)}
             aria-label={`${product.name} 1 azalt`}
-            className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
+            title="1 azalt"
+            className={`flex h-7 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40 ${
+              isFis ? 'w-6' : 'w-8'
+            }`}
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
 
           <input
-            type="number"
-            step="1"
-            min={minTodayQty}
+            type="text"
+            inputMode="decimal"
             disabled={isLocked}
             value={inputText}
             onChange={(e) => {
               const val = e.target.value;
               setInputText(val);
-              if (val !== '' && val !== '-') {
-                const parsed = Number(val);
-                if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed >= minTodayQty) {
-                  onChangeTodayQty(parsed);
-                }
+              const trimmed = val.trim();
+              if (
+                trimmed === '' ||
+                trimmed.endsWith(',') ||
+                trimmed.endsWith('.') ||
+                ((trimmed.includes(',') || trimmed.includes('.')) && trimmed.endsWith('0'))
+              ) {
+                return;
+              }
+              const parsed = parseDecimalQtyInput(trimmed);
+              if (parsed !== null && parsed >= minTodayQty) {
+                onChangeTodayQty(parsed);
               }
             }}
             onBlur={(e) => commitTypedValue(e.target.value)}
@@ -3678,7 +4239,7 @@ function ProductEntryCard({
               }
             }}
             aria-label={`${product.name} bugünkü adet`}
-            className="h-7 w-full min-w-0 rounded-md border border-slate-300 bg-slate-50 px-1 text-center font-mono text-sm font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+            className="h-7 w-full min-w-[2.2rem] rounded-md border border-slate-300 bg-slate-50 px-1 text-center font-mono text-sm font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
           />
 
           <button
@@ -3686,18 +4247,35 @@ function ProductEntryCard({
             disabled={isLocked}
             onClick={() => handleStep(1)}
             aria-label={`${product.name} 1 artır`}
-            className="theme-accent-btn flex h-7 w-8 shrink-0 items-center justify-center rounded-md border transition-all disabled:cursor-not-allowed disabled:opacity-40"
+            title="1 artır"
+            className={`theme-accent-btn flex h-7 shrink-0 items-center justify-center rounded-md border transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
+              isFis ? 'w-6' : 'w-8'
+            }`}
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
+
+          {isFis && (
+            <button
+              type="button"
+              disabled={isLocked}
+              onClick={() => handleStep(100)}
+              aria-label={`${product.name} 100 artır`}
+              title="100 artır"
+              className="theme-accent-btn flex h-7 shrink-0 items-center justify-center rounded-md border px-1.5 font-mono text-[11px] font-bold transition-all disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              +100
+            </button>
+          )}
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] font-medium text-slate-600">
+        <div className="mt-1.5 flex items-center justify-end gap-1 text-[11px] font-medium text-slate-600">
           <span>
-            Önc: <span className="font-mono font-semibold text-slate-800 tabular-nums">{previousQty}</span>
-          </span>
-          <span>
-            Top: <span className="font-mono font-bold text-slate-950 tabular-nums">{totalQty}</span> {product.unit}
+            Dönem Top:{' '}
+            <span className="font-mono font-bold text-slate-950 tabular-nums">
+              {formatQtyDisplay(totalQty)}
+            </span>{' '}
+            {product.unit}
           </span>
         </div>
       </div>
@@ -3778,7 +4356,7 @@ function CashEntryBar({
           className="theme-accent-btn inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-200 disabled:text-slate-400"
         >
           <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Hesaba Nakit Ekle</span>
+          <span>Borç Ekle</span>
         </button>
 
         <button
@@ -3788,7 +4366,7 @@ function CashEntryBar({
           className="theme-accent-soft inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Nakit Ödeme Al</span>
+          <span>Borç Düş</span>
         </button>
       </div>
     </div>
@@ -3964,9 +4542,13 @@ function LedgerWorkspace({
                   const todayStats = getAccountTodayStats(account, currentDateKey);
                   const isExpanded = expandedPersonId === person.id;
                   const isRowLocked = isPeriodClosed || Boolean(account?.isClosed);
+                  const hasTodayLogs = Boolean(
+                    account?.logs?.some((log) => getLocalDateKey(log.timestamp) === currentDateKey)
+                  );
                   const hasTodayActivity =
-                    todayStats.todayAmount !== 0 ||
-                    Object.values(todayStats.todayQuantities).some((q) => q !== 0);
+                    hasTodayLogs &&
+                    (todayStats.todayAmount !== 0 ||
+                      Object.values(todayStats.todayQuantities).some((q) => q !== 0));
 
                   return (
                     <Fragment key={person.id}>
@@ -4172,30 +4754,43 @@ function LedgerWorkspace({
 type AccountFilterMode = 'all' | 'with-balance' | 'open' | 'closed';
 
 function AccountsView({
+  periods,
   period,
   people,
+  products,
   whatsappSentMap,
   lastWhatsAppSentByPerson,
   onUpdatePaidAmount,
   onTogglePersonClosed,
   onMarkWhatsAppSent,
   onRequestReopenPeriod,
+  onNotify,
   currentTheme,
 }: {
+  periods: Period[];
   period: Period;
   people: Person[];
+  products: Product[];
   whatsappSentMap: Record<string, string>;
   lastWhatsAppSentByPerson: Record<string, string>;
   onUpdatePaidAmount: (personId: string, paidAmount: number) => void;
   onTogglePersonClosed: (personId: string) => void;
   onMarkWhatsAppSent: (personId: string) => void;
   onRequestReopenPeriod: () => void;
+  onNotify: (msg: string) => void;
   currentTheme: AppTheme;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<AccountFilterMode>('all');
+  const [selectedPersonIds, setSelectedPersonIds] = useState<string[]>([]);
+  const [isExportingAccounts, setIsExportingAccounts] = useState(false);
 
   const isPeriodClosed = period.status === 'closed';
+
+  useEffect(() => {
+    const validIds = new Set(people.map((p) => p.id));
+    setSelectedPersonIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [people]);
 
   const summary = useMemo(() => {
     let totalGross = 0;
@@ -4243,6 +4838,74 @@ function AccountsView({
     });
   }, [people, period, searchQuery, filterMode, isPeriodClosed]);
 
+  const selectedSet = useMemo(() => new Set(selectedPersonIds), [selectedPersonIds]);
+  const allFilteredSelected =
+    filteredPeople.length > 0 && filteredPeople.every((p) => selectedSet.has(p.id));
+
+  const toggleSelectPerson = (personId: string) => {
+    setSelectedPersonIds((prev) =>
+      prev.includes(personId) ? prev.filter((id) => id !== personId) : [...prev, personId]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const filteredIds = filteredPeople.map((p) => p.id);
+    if (allFilteredSelected) {
+      const filteredIdSet = new Set(filteredIds);
+      setSelectedPersonIds((prev) => prev.filter((id) => !filteredIdSet.has(id)));
+    } else {
+      setSelectedPersonIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  const handleExportAccountsExcel = async (forceAll: boolean) => {
+    if (isExportingAccounts) return;
+    let targetPeople: Person[];
+    let scopeLabel: string;
+
+    if (forceAll) {
+      targetPeople = people;
+      scopeLabel = 'Tüm Kişiler';
+    } else if (selectedPersonIds.length > 0) {
+      targetPeople = people.filter((p) => selectedSet.has(p.id));
+      scopeLabel =
+        targetPeople.length === 1
+          ? targetPeople[0].name
+          : `Seçili ${targetPeople.length} Kişi`;
+    } else if (searchQuery.trim() !== '' || filterMode !== 'all') {
+      targetPeople = filteredPeople;
+      scopeLabel =
+        targetPeople.length === 1
+          ? targetPeople[0].name
+          : `Listelenen ${targetPeople.length} Kişi`;
+    } else {
+      targetPeople = people;
+      scopeLabel = 'Tüm Kişiler';
+    }
+
+    if (targetPeople.length === 0) {
+      onNotify('Excel dökümü için en az bir kişi seçin veya listeleyin.');
+      return;
+    }
+
+    setIsExportingAccounts(true);
+    try {
+      await exportMultiPeriodAccountsToExcel(periods, targetPeople, products, scopeLabel);
+      onNotify(`${scopeLabel} için tüm aylar Excel dökümü indirildi.`);
+    } catch {
+      onNotify('Excel dökümü oluşturulurken bir hata oluştu.');
+    } finally {
+      setIsExportingAccounts(false);
+    }
+  };
+
+  const primaryExportLabel =
+    selectedPersonIds.length > 0
+      ? `Seçili Excel (${selectedPersonIds.length})`
+      : searchQuery.trim() !== '' || filterMode !== 'all'
+        ? `Listelenen Excel (${filteredPeople.length})`
+        : 'Tüm Aylar Excel';
+
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
       {isPeriodClosed && (
@@ -4282,7 +4945,7 @@ function AccountsView({
                 {period.label} — Hesaplar ve Ödeme Takibi
               </h1>
               <p className="mt-0.5 text-sm text-slate-500">
-                Toplam dönemlik borçları görüntüleyin, ödenen tutarları girip kalan bakiyeyi otomatik düşürün ve doğrudan WhatsApp uygulaması ile bildirim gönderin.
+                Toplam dönemlik borçları görüntüleyin, ödenen tutarları girip kalan bakiyeyi otomatik düşürün ve kişi/tümü için tüm ayların Excel dökümünü alın.
               </p>
             </div>
           </div>
@@ -4298,8 +4961,36 @@ function AccountsView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Ad, sıra veya telefon ara..."
-                className="w-60 rounded-lg border border-slate-300 bg-white py-2 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+                className="w-56 rounded-lg border border-slate-300 bg-white py-2 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
               />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isExportingAccounts || people.length === 0}
+                onClick={() => void handleExportAccountsExcel(false)}
+                title="Seçilen kişi(ler) veya tüm kişiler için tüm aylara ait ödeme, kalan borç ve ürün adetlerini Excel (.xlsx) olarak indir"
+                className="theme-accent-btn inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{isExportingAccounts ? 'Hazırlanıyor...' : primaryExportLabel}</span>
+              </button>
+
+              {(selectedPersonIds.length > 0 ||
+                searchQuery.trim() !== '' ||
+                filterMode !== 'all') && (
+                <button
+                  type="button"
+                  disabled={isExportingAccounts || people.length === 0}
+                  onClick={() => void handleExportAccountsExcel(true)}
+                  title="Seçim veya filtreden bağımsız olarak tüm kişilerin tüm aylar Excel dökümünü indir"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 whitespace-nowrap transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Tümü</span>
+                </button>
+              )}
             </div>
 
             <div className="theme-band flex items-center gap-1 rounded-lg border p-1">
@@ -4332,7 +5023,17 @@ function AccountsView({
           <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
             <thead className="theme-thead border-b text-xs sm:text-sm text-slate-700">
               <tr>
-                <th className="w-14 px-5 py-3.5 font-bold">#</th>
+                <th className="w-11 px-4 py-3.5 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAllFiltered}
+                    aria-label="Listelenen tüm kişileri seç"
+                    title="Tümünü seç / kaldır"
+                    className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-emerald-700"
+                  />
+                </th>
+                <th className="w-12 px-3 py-3.5 font-bold">#</th>
                 <th className="min-w-[200px] px-5 py-3.5 font-bold">Ad Soyad</th>
                 <th className="px-5 py-3.5 text-right font-bold">Toplam Dönemlik Borç</th>
                 <th className="w-40 px-5 py-3.5 text-right font-bold">Ödenen (TL)</th>
@@ -4343,7 +5044,7 @@ function AccountsView({
             <tbody className="divide-y divide-slate-100">
               {filteredPeople.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center text-base text-slate-500">
+                  <td colSpan={7} className="px-5 py-12 text-center text-base text-slate-500">
                     Arama kriterine uygun kişi bulunamadı.
                   </td>
                 </tr>
@@ -4355,10 +5056,23 @@ function AccountsView({
                   const waUrl = buildWhatsAppUrl(person.phone, totals.remaining);
                   const waSentAt = whatsappSentMap[`${period.id}:${person.id}`];
                   const lastGlobalWaSentAt = lastWhatsAppSentByPerson[person.id];
+                  const isChecked = selectedSet.has(person.id);
 
                   return (
-                    <tr key={person.id} className="theme-row-hover">
-                      <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
+                    <tr
+                      key={person.id}
+                      className={`theme-row-hover ${isChecked ? 'bg-emerald-50/40' : ''}`}
+                    >
+                      <td className="px-4 py-3.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectPerson(person.id)}
+                          aria-label={`${person.name} Excel dökümü için seç`}
+                          className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-emerald-700"
+                        />
+                      </td>
+                      <td className="px-3 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
                         {person.orderNo}
                       </td>
                       <td className="px-5 py-3.5">
@@ -4586,15 +5300,19 @@ function AccountsView({
 
 function PeopleManager({
   people,
+  archivedPeople,
   onAddPerson,
   onUpdatePerson,
   onRequestRemovePerson,
+  onReactivatePerson,
   currentTheme,
 }: {
   people: Person[];
+  archivedPeople: Person[];
   onAddPerson: (name: string, phone: string) => void;
   onUpdatePerson: (personId: string, patch: { name?: string; phone?: string }) => void;
   onRequestRemovePerson: (person: Person) => void;
+  onReactivatePerson: (personId: string) => void;
   currentTheme: AppTheme;
 }) {
   const [newName, setNewName] = useState('');
@@ -4636,7 +5354,7 @@ function PeopleManager({
                 Kişi ve Telefon Yönetimi
               </h1>
               <p className="mt-1 text-sm text-slate-500">
-                Toplam {people.length} kişi kayıtlı. Bu ekrandan yalnızca kişi ekleyip çıkarabilir, isim ve telefon numaralarını düzenleyebilirsiniz.
+                Toplam {people.length} aktif kişi kayıtlı. Çıkarılan kişiler alttaki Arşiv Kişileri bölümünde işlem geçmişiyle saklanır ve istenildiğinde tekrar aktifleştirilebilir.
               </p>
             </div>
           </div>
@@ -4685,7 +5403,7 @@ function PeopleManager({
       <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
           <h2 className="text-base font-bold text-slate-900">
-            Kayıtlı Kişiler ({filteredPeople.length})
+            Aktif Kişiler ({filteredPeople.length})
           </h2>
 
           <div className="relative">
@@ -4754,6 +5472,64 @@ function PeopleManager({
           </table>
         </div>
       </div>
+
+      {archivedPeople.length > 0 && (
+        <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-slate-50 px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
+            <div className="flex items-center gap-2.5">
+              <Archive className="h-5 w-5 text-slate-600" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Arşiv Kişileri ({archivedPeople.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Listeden çıkarılan kişiler burada saklanır. Tekrar aktifleştirdiğinizde tüm geçmiş verileriyle aktif listeye geri döner.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-600">
+                <tr>
+                  <th className="w-16 px-5 py-3 font-bold">Sıra</th>
+                  <th className="px-5 py-3 font-bold">Ad Soyad</th>
+                  <th className="px-5 py-3 font-bold">Telefon</th>
+                  <th className="px-5 py-3 font-bold">Arşiv Tarihi</th>
+                  <th className="px-5 py-3 text-right font-bold">İşlem</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {archivedPeople.map((person) => (
+                  <tr key={person.id} className="bg-slate-50/30">
+                    <td className="px-5 py-3 font-mono text-sm text-slate-500 tabular-nums">
+                      {person.orderNo}
+                    </td>
+                    <td className="px-5 py-3 font-semibold text-slate-800">{person.name}</td>
+                    <td className="px-5 py-3 font-mono text-sm text-slate-600">
+                      {person.phone || '—'}
+                    </td>
+                    <td className="px-5 py-3 font-mono text-xs text-slate-500">
+                      {person.archivedAt ? formatDateTime(person.archivedAt) : '—'}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onReactivatePerson(person.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                      >
+                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                        <span>Tekrar Aktifleştir</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -5050,17 +5826,17 @@ function groupLogsByDate(logs: LedgerLogEntry[]): DailyHistoryRow[] {
       byDate.set(dateKey, dayEntry);
     }
 
-    dayEntry.dayTotal += log.totalAmount;
+    dayEntry.dayTotal = roundMoney(dayEntry.dayTotal + log.totalAmount);
     const existingProd = dayEntry.productsMap.get(log.productId);
     if (existingProd) {
-      existingProd.qty += log.deltaQty;
-      existingProd.amount += log.totalAmount;
+      existingProd.qty = roundQty(existingProd.qty + log.deltaQty);
+      existingProd.amount = roundMoney(existingProd.amount + log.totalAmount);
     } else {
       dayEntry.productsMap.set(log.productId, {
         productId: log.productId,
         productName: log.productName,
-        qty: log.deltaQty,
-        amount: log.totalAmount,
+        qty: roundQty(log.deltaQty),
+        amount: roundMoney(log.totalAmount),
       });
     }
   }
@@ -5070,28 +5846,443 @@ function groupLogsByDate(logs: LedgerLogEntry[]): DailyHistoryRow[] {
     .map(([dateKey, data]) => ({
       dateKey,
       formattedDate: formatDateKeyToTurkish(dateKey),
-      products: Array.from(data.productsMap.values()).filter((p) => p.qty !== 0 || p.amount !== 0),
-      dayTotal: data.dayTotal,
+      products: Array.from(data.productsMap.values()).filter(
+        (p) => roundQty(p.qty) !== 0 || roundMoney(p.amount) !== 0
+      ),
+      dayTotal: roundMoney(data.dayTotal),
     }));
+}
+
+interface DayEditProductItem {
+  productId: string;
+  productName: string;
+  unitPrice: number;
+  unit: string;
+  qty: number;
+}
+
+function DayHistoryEditModal({
+  isOpen,
+  person,
+  dateKey,
+  formattedDate,
+  periodLabel,
+  existingDayLogs,
+  availableProducts,
+  onConfirmSave,
+  onClose,
+}: {
+  isOpen: boolean;
+  person: Person | null;
+  dateKey: string;
+  formattedDate: string;
+  periodLabel: string;
+  existingDayLogs: LedgerLogEntry[];
+  availableProducts: Product[];
+  onConfirmSave: (
+    personId: string,
+    dateKey: string,
+    items: DayEditProductItem[],
+    cashAmount: number
+  ) => void;
+  onClose: () => void;
+}) {
+  const [draftItems, setDraftItems] = useState<DayEditProductItem[]>([]);
+  const [cashText, setCashText] = useState<string>('0');
+  const [confirmStep, setConfirmStep] = useState<boolean>(false);
+
+  const originalTotal = useMemo(
+    () =>
+      roundMoney(
+        existingDayLogs.reduce((sum, l) => sum + l.totalAmount, 0)
+      ),
+    [existingDayLogs]
+  );
+
+  useEffect(() => {
+    if (!isOpen || !person) return;
+    setConfirmStep(false);
+
+    const existingQtyByProduct = new Map<
+      string,
+      { qty: number; amount: number; name: string; unitPrice: number }
+    >();
+    let existingCashTotal = 0;
+
+    for (const log of existingDayLogs) {
+      if (log.productId === CASH_PRODUCT_ID) {
+        existingCashTotal = roundMoney(existingCashTotal + log.totalAmount);
+        continue;
+      }
+      const prev = existingQtyByProduct.get(log.productId);
+      if (prev) {
+        prev.qty = roundQty(prev.qty + log.deltaQty);
+        prev.amount = roundMoney(prev.amount + log.totalAmount);
+      } else {
+        existingQtyByProduct.set(log.productId, {
+          qty: roundQty(log.deltaQty),
+          amount: roundMoney(log.totalAmount),
+          name: log.productName,
+          unitPrice: log.unitPrice,
+        });
+      }
+    }
+
+    const sortedActive = sortProductsForDailyEntry(availableProducts);
+    const items: DayEditProductItem[] = [];
+    const seenIds = new Set<string>();
+
+    for (const prod of sortedActive) {
+      seenIds.add(prod.id);
+      const existing = existingQtyByProduct.get(prod.id);
+      const qty = existing ? Math.max(0, existing.qty) : 0;
+      const unitPrice =
+        existing && qty > 0
+          ? roundMoney(existing.amount / qty)
+          : prod.price;
+      items.push({
+        productId: prod.id,
+        productName: prod.name,
+        unitPrice,
+        unit: prod.unit,
+        qty,
+      });
+    }
+
+    for (const [pid, info] of existingQtyByProduct.entries()) {
+      if (seenIds.has(pid) || info.qty <= 0) continue;
+      items.push({
+        productId: pid,
+        productName: info.name,
+        unitPrice: info.qty > 0 ? roundMoney(info.amount / info.qty) : info.unitPrice,
+        unit: 'Adet',
+        qty: info.qty,
+      });
+    }
+
+    setDraftItems(items);
+    setCashText(formatQtyForInput(Math.max(0, existingCashTotal)));
+  }, [isOpen, person, dateKey, existingDayLogs, availableProducts]);
+
+  if (!isOpen || !person) return null;
+
+  const parsedCash = parseDecimalQtyInput(cashText) ?? 0;
+  const newProductsTotal = roundMoney(
+    draftItems.reduce((sum, item) => sum + roundMoney(item.qty * item.unitPrice), 0)
+  );
+  const newGrandTotal = roundMoney(newProductsTotal + parsedCash);
+
+  const updateItemQty = (productId: string, nextQty: number) => {
+    const clamped = Math.max(0, roundQty(nextQty));
+    setDraftItems((prev) =>
+      prev.map((item) =>
+        item.productId === productId ? { ...item, qty: clamped } : item
+      )
+    );
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="day-history-edit-title"
+    >
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-slate-50 px-6 py-4">
+          <div>
+            <h2 id="day-history-edit-title" className="text-base font-bold text-slate-900">
+              {person.name} — {formattedDate} Günlük Veri Düzenleme
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Dönem: {periodLabel} · Değişiklikler onaylandıktan sonra günün kaydına ve dönem hesabına işlenir.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Kapat"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-6 py-4">
+          {confirmStep ? (
+            <div className="space-y-4 rounded-xl border border-amber-300 bg-amber-50 p-5">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+                <div>
+                  <h3 className="text-sm font-bold text-amber-950">
+                    Geçmiş Gün Kaydını Güncelleme Onayı
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-amber-900">
+                    <strong>{person.name}</strong> adlı kişinin{' '}
+                    <strong>{formattedDate}</strong> tarihli kaydı değiştirilecek ve sonraki dönem devir bakiyeleri otomatik olarak yeniden hesaplanacaktır. Onaylıyor musunuz?
+                  </p>
+                </div>
+              </div>
+
+              <dl className="divide-y divide-amber-200/80 rounded-lg border border-amber-200 bg-white px-4 py-2 text-xs">
+                <div className="flex items-center justify-between py-2">
+                  <dt className="text-slate-600">Önceki Gün Toplamı</dt>
+                  <dd className="font-mono font-bold text-slate-900 tabular-nums">
+                    {formatCurrency(originalTotal)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2">
+                  <dt className="text-slate-600">Yeni Gün Toplamı</dt>
+                  <dd className="font-mono font-bold text-emerald-700 tabular-nums">
+                    {formatCurrency(newGrandTotal)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2">
+                  <dt className="text-slate-600">Fark</dt>
+                  <dd className="font-mono font-bold text-slate-900 tabular-nums">
+                    {formatCurrency(roundMoney(newGrandTotal - originalTotal))}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="rounded-lg border border-amber-200 bg-white p-3">
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Kaydedilecek Günlük Kalemler
+                </p>
+                {draftItems.every((i) => i.qty === 0) && parsedCash === 0 ? (
+                  <p className="text-xs text-red-700">
+                    Tüm ürün ve nakit tutarları 0 olarak ayarlandı. Bu güne ait kayıt silinecektir.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {draftItems
+                      .filter((i) => i.qty > 0)
+                      .map((item) => (
+                        <span
+                          key={item.productId}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-800"
+                        >
+                          <span className="font-semibold">{item.productName}:</span>
+                          <span className="font-mono font-bold">
+                            {formatQtyDisplay(item.qty)}
+                          </span>
+                          <span className="font-mono text-slate-500">
+                            ({formatCurrency(roundMoney(item.qty * item.unitPrice))})
+                          </span>
+                        </span>
+                      ))}
+                    {parsedCash > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-900">
+                        <span className="font-semibold">NAKİT:</span>
+                        <span className="font-mono font-bold">
+                          {formatCurrency(parsedCash)}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {draftItems.map((item) => {
+                  const isFis = isFisProduct(item.productName);
+                  return (
+                    <div
+                      key={item.productId}
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 ${
+                        item.qty > 0
+                          ? 'border-emerald-300 bg-emerald-50/40'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-slate-900">
+                          {item.productName.toLocaleUpperCase('tr-TR')}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+                          {formatCurrency(item.unitPrice)} / {item.unit}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isFis && (
+                          <button
+                            type="button"
+                            disabled={item.qty <= 0}
+                            onClick={() => updateItemQty(item.productId, item.qty - 100)}
+                            className="h-7 rounded border border-slate-300 bg-slate-100 px-1.5 font-mono text-[11px] font-bold text-slate-800 hover:bg-slate-200 disabled:opacity-40"
+                          >
+                            -100
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={item.qty <= 0}
+                          onClick={() => updateItemQty(item.productId, item.qty - 1)}
+                          aria-label={`${item.productName} 1 azalt`}
+                          className="flex h-7 w-7 items-center justify-center rounded border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-200 disabled:opacity-40"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={formatQtyForInput(item.qty)}
+                          onChange={(e) => {
+                            const parsed = parseDecimalQtyInput(e.target.value);
+                            if (parsed !== null) {
+                              updateItemQty(item.productId, parsed);
+                            } else if (e.target.value.trim() === '') {
+                              updateItemQty(item.productId, 0);
+                            }
+                          }}
+                          aria-label={`${item.productName} adedi`}
+                          className="h-7 w-14 rounded border border-slate-300 bg-white px-1 text-center font-mono text-xs font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateItemQty(item.productId, item.qty + 1)}
+                          aria-label={`${item.productName} 1 artır`}
+                          className="theme-accent-btn flex h-7 w-7 items-center justify-center rounded border"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                        {isFis && (
+                          <button
+                            type="button"
+                            onClick={() => updateItemQty(item.productId, item.qty + 100)}
+                            className="theme-accent-btn h-7 rounded border px-1.5 font-mono text-[11px] font-bold"
+                          >
+                            +100
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+                <div>
+                  <div className="text-xs font-bold text-slate-800">
+                    O Gün Eklenen Nakit Borç (TL)
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Nakit girişi yoksa 0 olarak bırakın
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={cashText}
+                  onChange={(e) => setCashText(e.target.value)}
+                  onBlur={() => {
+                    const p = parseDecimalQtyInput(cashText);
+                    setCashText(formatQtyForInput(p ?? 0));
+                  }}
+                  aria-label="O gün eklenen nakit tutarı"
+                  className="h-8 w-32 rounded-md border border-slate-300 bg-white px-2.5 text-right font-mono text-sm font-bold text-slate-950 tabular-nums focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+          <div className="text-xs text-slate-600">
+            Mevcut:{' '}
+            <span className="font-mono font-bold text-slate-800">
+              {formatCurrency(originalTotal)}
+            </span>
+            <span className="mx-2" aria-hidden="true">→</span>
+            Yeni Toplam:{' '}
+            <span className="font-mono text-sm font-bold text-emerald-700">
+              {formatCurrency(newGrandTotal)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {confirmStep ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConfirmStep(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Geri Dön
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onConfirmSave(person.id, dateKey, draftItems, parsedCash)}
+                  className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700"
+                >
+                  Onayla ve Güncelle
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  İptal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmStep(true)}
+                  className="theme-accent-btn rounded-lg border px-4 py-2 text-xs font-semibold"
+                >
+                  Değişiklikleri Kaydet
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function HistoryView({
   periods,
   period,
   people,
+  archivedPeople,
+  products,
   onSelectPeriod,
   onRequestReopenPeriod,
+  onSaveDayHistoryLogs,
+  onReactivatePerson,
   currentTheme,
 }: {
   periods: Period[];
   period: Period;
   people: Person[];
+  archivedPeople: Person[];
+  products: Product[];
   onSelectPeriod: (periodId: string) => void;
   onRequestReopenPeriod: () => void;
+  onSaveDayHistoryLogs: (
+    personId: string,
+    dateKey: string,
+    items: DayEditProductItem[],
+    cashAmount: number
+  ) => void;
+  onReactivatePerson: (personId: string) => void;
   currentTheme: AppTheme;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedPersonId, setExpandedPersonId] = useState<string | null>(null);
+  const [expandedArchivedId, setExpandedArchivedId] = useState<string | null>(null);
+  const [editingDay, setEditingDay] = useState<{
+    person: Person;
+    dateKey: string;
+    formattedDate: string;
+  } | null>(null);
+
   const isPeriodClosed = period.status === 'closed';
   const sortedPeriodsDesc = useMemo(
     () => sortPeriodsChronologically(periods, true),
@@ -5103,7 +6294,7 @@ function HistoryView({
   );
   const closedSubtitle = useMemo(() => {
     if (!isPeriodClosed) {
-      return `Yalnızca veri girişine açık olan ${period.label} döneminin günleri listelenmektedir; diğer dönemleri listeden seçebilirsiniz.`;
+      return `Açık dönem olan ${period.label} kayıtları listelenmektedir. Aktif kişilerin gün satırlarına tıklayarak o günün verisini onay uyarısıyla düzeltebilirsiniz.`;
     }
     if (!openPeriod) {
       return `${period.label} kapalı dönemine ait kayıtlar görüntülenmektedir (salt okunur).`;
@@ -5129,9 +6320,32 @@ function HistoryView({
     );
   }, [people, searchQuery]);
 
+  const filteredArchivedPeople = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return archivedPeople;
+    return archivedPeople.filter(
+      (p) =>
+        p.name.toLocaleLowerCase('tr-TR').includes(q) ||
+        String(p.orderNo).includes(q)
+    );
+  }, [archivedPeople, searchQuery]);
+
   const handleTogglePerson = (personId: string) => {
     setExpandedPersonId((prev) => (prev === personId ? null : personId));
   };
+
+  const handleToggleArchivedPerson = (personId: string) => {
+    setExpandedArchivedId((prev) => (prev === personId ? null : personId));
+  };
+
+  const editingDayLogs = useMemo(() => {
+    if (!editingDay) return [];
+    const acc = period.accounts[editingDay.person.id];
+    if (!acc) return [];
+    return (acc.logs ?? []).filter(
+      (log) => getLocalDateKey(log.timestamp) === editingDay.dateKey
+    );
+  }, [editingDay, period]);
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
@@ -5235,6 +6449,7 @@ function HistoryView({
                   const totals = getAccountTotals(account);
                   const dailyRows = groupLogsByDate(account?.logs ?? []);
                   const isExpanded = expandedPersonId === person.id;
+                  const canEditPersonDays = !isPeriodClosed && !account?.isClosed;
 
                   return (
                     <Fragment key={person.id}>
@@ -5283,7 +6498,37 @@ function HistoryView({
                                 {dailyRows.map((day) => (
                                   <div
                                     key={day.dateKey}
-                                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 text-sm"
+                                    onClick={() => {
+                                      if (!canEditPersonDays) return;
+                                      setEditingDay({
+                                        person,
+                                        dateKey: day.dateKey,
+                                        formattedDate: day.formattedDate,
+                                      });
+                                    }}
+                                    role={canEditPersonDays ? 'button' : undefined}
+                                    tabIndex={canEditPersonDays ? 0 : undefined}
+                                    onKeyDown={(e) => {
+                                      if (!canEditPersonDays) return;
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        setEditingDay({
+                                          person,
+                                          dateKey: day.dateKey,
+                                          formattedDate: day.formattedDate,
+                                        });
+                                      }
+                                    }}
+                                    title={
+                                      canEditPersonDays
+                                        ? `${day.formattedDate} gününü düzenlemek için tıklayın`
+                                        : 'Salt okunur kayıt'
+                                    }
+                                    className={`flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 text-sm transition-colors ${
+                                      canEditPersonDays
+                                        ? 'cursor-pointer hover:bg-emerald-50/60'
+                                        : ''
+                                    }`}
                                   >
                                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                                       <span className="font-mono font-bold text-slate-900 tabular-nums">
@@ -5300,7 +6545,168 @@ function HistoryView({
                                           >
                                             <span className="font-semibold">{prod.productName}:</span>
                                             <span className="font-mono font-bold text-slate-900 tabular-nums">
-                                              {prod.qty}
+                                              {formatQtyDisplay(prod.qty)}
+                                            </span>
+                                            <span className="font-mono text-slate-500 tabular-nums">
+                                              ({formatCurrency(prod.amount)})
+                                            </span>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </div>
+
+                                    <div className="ml-auto flex items-center gap-3 border-l border-slate-200 pl-4 whitespace-nowrap">
+                                      <div>
+                                        <span className="mr-1.5 text-slate-500">Toplam:</span>
+                                        <span className="font-mono text-base font-bold text-slate-950 tabular-nums">
+                                          {formatCurrency(day.dayTotal)}
+                                        </span>
+                                      </div>
+                                      {canEditPersonDays && (
+                                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                                          <span>Düzenle</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Arşiv Kişileri Bölümü */}
+      <div className="theme-card overflow-hidden rounded-xl border shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-slate-50 px-6 py-4" style={{ borderBottomColor: 'var(--theme-card-border, #e2e8f0)' }}>
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700" aria-hidden="true">
+              <Archive className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Arşiv Kişileri — İşlem Geçmişi ({filteredArchivedPeople.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Çıkarılan kişilerin işlem geçmişi burada salt okunur olarak saklanır. Geçmişe yönelik düzeltme için kişiyi tekrar aktifleştirebilirsiniz.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm sm:text-[15px]">
+            <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-600">
+              <tr>
+                <th className="w-14 px-5 py-3 font-bold">#</th>
+                <th className="px-5 py-3 font-bold">Ad Soyad</th>
+                <th className="px-5 py-3 text-right font-bold">İşlem Yapılan Gün</th>
+                <th className="px-5 py-3 text-right font-bold">Dönem Ürün Toplamı</th>
+                <th className="w-48 px-5 py-3 text-right font-bold">Durum / İşlem</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {filteredArchivedPeople.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-sm text-slate-500">
+                    Arşivde kayıtlı kişi bulunmamaktadır.
+                  </td>
+                </tr>
+              ) : (
+                filteredArchivedPeople.map((person) => {
+                  const account = period.accounts[person.id];
+                  const totals = getAccountTotals(account);
+                  const dailyRows = groupLogsByDate(account?.logs ?? []);
+                  const isExpanded = expandedArchivedId === person.id;
+
+                  return (
+                    <Fragment key={person.id}>
+                      <tr
+                        onClick={() => handleToggleArchivedPerson(person.id)}
+                        className="cursor-pointer bg-slate-50/40 transition-colors hover:bg-slate-100/70"
+                      >
+                        <td className="px-5 py-3.5 font-mono text-sm text-slate-500 tabular-nums">
+                          {person.orderNo}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-2.5">
+                            {isExpanded ? (
+                              <ChevronDown
+                                className="h-4 w-4 shrink-0 text-slate-700"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ChevronRight
+                                className="h-4 w-4 shrink-0 text-slate-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="text-[15px] font-bold text-slate-800">{person.name}</span>
+                            <span className="rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              ARŞİV · SALT OKUNUR
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5 text-right font-mono text-sm text-slate-600 tabular-nums">
+                          {dailyRows.length} gün
+                        </td>
+                        <td className="px-5 py-3.5 text-right font-mono text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                          {formatCurrency(totals.productsTotal)}
+                        </td>
+                        <td
+                          className="px-5 py-3.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onReactivatePerson(person.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 whitespace-nowrap transition-colors hover:bg-emerald-100"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Tekrar Aktifleştir</span>
+                          </button>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="bg-slate-50/70">
+                          <td colSpan={5} className="px-6 py-4">
+                            {dailyRows.length === 0 ? (
+                              <p className="text-sm text-slate-500">
+                                {person.name} için bu dönemde ürün veya nakit girişi kaydı bulunmamaktadır.
+                              </p>
+                            ) : (
+                              <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                                {dailyRows.map((day) => (
+                                  <div
+                                    key={day.dateKey}
+                                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 text-sm opacity-90"
+                                  >
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                                        {day.formattedDate}
+                                      </span>
+                                      <span className="text-slate-300" aria-hidden="true">
+                                        |
+                                      </span>
+                                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                                        {day.products.map((prod) => (
+                                          <span
+                                            key={prod.productId}
+                                            className="inline-flex items-center gap-1.5 text-slate-800 whitespace-nowrap"
+                                          >
+                                            <span className="font-semibold">{prod.productName}:</span>
+                                            <span className="font-mono font-bold text-slate-900 tabular-nums">
+                                              {formatQtyDisplay(prod.qty)}
                                             </span>
                                             <span className="font-mono text-slate-500 tabular-nums">
                                               ({formatCurrency(prod.amount)})
@@ -5331,6 +6737,21 @@ function HistoryView({
           </table>
         </div>
       </div>
+
+      <DayHistoryEditModal
+        isOpen={editingDay !== null}
+        person={editingDay?.person ?? null}
+        dateKey={editingDay?.dateKey ?? ''}
+        formattedDate={editingDay?.formattedDate ?? ''}
+        periodLabel={period.label}
+        existingDayLogs={editingDayLogs}
+        availableProducts={products}
+        onConfirmSave={(personId, dateKey, items, cashAmount) => {
+          onSaveDayHistoryLogs(personId, dateKey, items, cashAmount);
+          setEditingDay(null);
+        }}
+        onClose={() => setEditingDay(null)}
+      />
     </div>
   );
 }
@@ -5678,12 +7099,22 @@ export default function App() {
     );
   }, [appState]);
 
+  const activePeople = useMemo(
+    () => (appState ? appState.people.filter((p) => !p.isArchived) : []),
+    [appState]
+  );
+
+  const archivedPeople = useMemo(
+    () => (appState ? appState.people.filter((p) => Boolean(p.isArchived)) : []),
+    [appState]
+  );
+
   useEffect(() => {
     if (!appState) return;
-    if (!appState.people.some((p) => p.id === selectedPersonId)) {
-      setSelectedPersonId(appState.people[0]?.id ?? '');
+    if (!activePeople.some((p) => p.id === selectedPersonId)) {
+      setSelectedPersonId(activePeople[0]?.id ?? '');
     }
-  }, [appState, selectedPersonId]);
+  }, [appState, activePeople, selectedPersonId]);
 
   const handleManualSave = () => {
     performSave(true);
@@ -5698,7 +7129,7 @@ export default function App() {
     if (!appState || !activePeriod || isExportingDailyList) return;
     setIsExportingDailyList(true);
     try {
-      await exportDailyListToExcel(activePeriod, appState.people);
+      await exportDailyListToExcel(activePeriod, activePeople);
       showToast(`${activePeriod.label} dönemi için Günlük Liste Excel dosyası indirildi.`);
     } catch {
       showToast('Günlük Liste Excel dosyası oluşturulurken bir hata oluştu.');
@@ -6089,16 +7520,49 @@ export default function App() {
   };
 
   const handleConfirmRemovePerson = (person: Person) => {
+    const archivedAt = new Date().toISOString();
     setAppState((prev) =>
       prev
         ? {
             ...prev,
-            people: prev.people.filter((p) => p.id !== person.id),
+            people: prev.people.map((p) =>
+              p.id === person.id ? { ...p, isArchived: true, archivedAt } : p
+            ),
           }
         : prev
     );
     setPendingModal(null);
-    showToast(`${person.name} listeden çıkarıldı.`);
+    showToast(`${person.name} arşiv kişilerine taşındı. İşlem geçmişi korunmaktadır.`);
+  };
+
+  const handleReactivatePerson = (personId: string) => {
+    const person = appState?.people.find((p) => p.id === personId);
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        people: prev.people.map((p) =>
+          p.id === personId
+            ? { ...p, isArchived: false, archivedAt: undefined }
+            : p
+        ),
+        periods: prev.periods.map((period) => {
+          if (period.status !== 'open' || period.accounts[personId]) {
+            return period;
+          }
+          return {
+            ...period,
+            accounts: {
+              ...period.accounts,
+              [personId]: createEmptyAccount(personId, 0),
+            },
+          };
+        }),
+      };
+    });
+    if (person) {
+      showToast(`${person.name} tekrar aktifleştirildi.`);
+    }
   };
 
   const handleAddProduct = (name: string, price: number, unit: string) => {
@@ -6211,6 +7675,10 @@ export default function App() {
     const product = appState.products.find((p) => p.id === productId);
     if (!product) return;
 
+    const clampedTargetQty = Math.max(0, roundQty(targetTodayQty));
+    const todayKey = currentDateKey || getLocalDateKey(new Date());
+    const nowIso = new Date().toISOString();
+
     setAppState((prev) => {
       if (!prev) return prev;
       const updatedPeriods = prev.periods.map((period) => {
@@ -6220,158 +7688,35 @@ export default function App() {
         const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
         if (existing.isClosed) return period;
 
-        const currentTotalQty = existing.quantities[productId] ?? 0;
-        const currentTodayQty =
-          getAccountTodayStats(existing).todayQuantities[productId] ?? 0;
-        const deltaQty = targetTodayQty - currentTodayQty;
-        if (deltaQty === 0) return period;
+        const currentTodayQty = roundQty(
+          getAccountTodayStats(existing, todayKey).todayQuantities[productId] ?? 0
+        );
+        if (clampedTargetQty === currentTodayQty) return period;
 
-        const effectiveDelta =
-          currentTotalQty + deltaQty < 0 ? -currentTotalQty : deltaQty;
-        if (effectiveDelta === 0) return period;
-
-        const nextTotalQty = currentTotalQty + effectiveDelta;
-        const todayKey = getLocalDateKey(new Date());
-        const nowIso = new Date().toISOString();
-
-        let nextLogs: LedgerLogEntry[] = [...existing.logs];
-        let amountDelta = 0;
-
-        if (effectiveDelta > 0) {
-          const entryAmount = effectiveDelta * product.price;
-          amountDelta = entryAmount;
-
-          const existingTodayIndex = nextLogs.findIndex(
-            (log) =>
+        const logsWithoutProductToday = existing.logs.filter(
+          (log) =>
+            !(
               log.productId === productId &&
-              log.unitPrice === product.price &&
               getLocalDateKey(log.timestamp) === todayKey
-          );
-
-          if (existingTodayIndex >= 0) {
-            const targetLog = nextLogs[existingTodayIndex];
-            const updatedDelta = targetLog.deltaQty + effectiveDelta;
-            nextLogs = nextLogs.map((log, idx) =>
-              idx === existingTodayIndex
-                ? {
-                    ...log,
-                    timestamp: nowIso,
-                    productName: product.name,
-                    deltaQty: updatedDelta,
-                    totalAmount: updatedDelta * product.price,
-                  }
-                : log
-            );
-          } else {
-            const newLog: LedgerLogEntry = {
-              id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              timestamp: nowIso,
-              personId,
-              productId,
-              productName: product.name,
-              deltaQty: effectiveDelta,
-              unitPrice: product.price,
-              totalAmount: entryAmount,
-            };
-            nextLogs = [newLog, ...nextLogs];
-          }
-        } else {
-          let remainingToDeduct = Math.abs(effectiveDelta);
-
-          const todayCandidateIndices = nextLogs
-            .map((log, idx) => ({ log, idx }))
-            .filter(
-              ({ log }) =>
-                log.productId === productId &&
-                log.deltaQty > 0 &&
-                getLocalDateKey(log.timestamp) === todayKey
             )
-            .sort((a, b) => {
-              const aMatchesCurrent = a.log.unitPrice === product.price ? 0 : 1;
-              const bMatchesCurrent = b.log.unitPrice === product.price ? 0 : 1;
-              if (aMatchesCurrent !== bMatchesCurrent) {
-                return aMatchesCurrent - bMatchesCurrent;
-              }
-              return (
-                new Date(b.log.timestamp).getTime() -
-                new Date(a.log.timestamp).getTime()
-              );
-            })
-            .map((item) => item.idx);
+        );
 
-          const indicesToRemove = new Set<number>();
-
-          for (const idx of todayCandidateIndices) {
-            if (remainingToDeduct <= 0) break;
-            const log = nextLogs[idx];
-            const take = Math.min(log.deltaQty, remainingToDeduct);
-            const newQty = log.deltaQty - take;
-            amountDelta -= take * log.unitPrice;
-            remainingToDeduct -= take;
-
-            if (newQty === 0) {
-              indicesToRemove.add(idx);
-            } else {
-              nextLogs[idx] = {
-                ...log,
-                deltaQty: newQty,
-                totalAmount: newQty * log.unitPrice,
-              };
-            }
-          }
-
-          if (indicesToRemove.size > 0) {
-            nextLogs = nextLogs.filter((_, idx) => !indicesToRemove.has(idx));
-          }
-
-          if (remainingToDeduct > 0) {
-            const pastLog = nextLogs.find(
-              (log) =>
-                log.productId === productId &&
-                log.deltaQty > 0 &&
-                getLocalDateKey(log.timestamp) !== todayKey
-            );
-            const adjustmentUnitPrice = pastLog ? pastLog.unitPrice : product.price;
-            const adjustmentAmount = -remainingToDeduct * adjustmentUnitPrice;
-            amountDelta += adjustmentAmount;
-
-            const existingNegTodayIndex = nextLogs.findIndex(
-              (log) =>
-                log.productId === productId &&
-                log.deltaQty < 0 &&
-                log.unitPrice === adjustmentUnitPrice &&
-                getLocalDateKey(log.timestamp) === todayKey
-            );
-
-            if (existingNegTodayIndex >= 0) {
-              const targetLog = nextLogs[existingNegTodayIndex];
-              const updatedDelta = targetLog.deltaQty - remainingToDeduct;
-              nextLogs[existingNegTodayIndex] = {
-                ...targetLog,
-                timestamp: nowIso,
-                deltaQty: updatedDelta,
-                totalAmount: updatedDelta * adjustmentUnitPrice,
-              };
-            } else {
-              const correctionLog: LedgerLogEntry = {
-                id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                timestamp: nowIso,
-                personId,
-                productId,
-                productName: product.name,
-                deltaQty: -remainingToDeduct,
-                unitPrice: adjustmentUnitPrice,
-                totalAmount: adjustmentAmount,
-              };
-              nextLogs = [correctionLog, ...nextLogs];
-            }
-          }
+        let nextLogs = logsWithoutProductToday;
+        if (clampedTargetQty > 0) {
+          const newLog: LedgerLogEntry = {
+            id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: nowIso,
+            personId,
+            productId,
+            productName: product.name,
+            deltaQty: clampedTargetQty,
+            unitPrice: product.price,
+            totalAmount: roundMoney(clampedTargetQty * product.price),
+          };
+          nextLogs = [newLog, ...logsWithoutProductToday];
         }
 
-        const nextProductsTotal = Math.max(
-          0,
-          existing.productsTotalAmount + amountDelta
-        );
+        const recomputed = recomputeAccountAggregatesFromLogs(nextLogs);
 
         return {
           ...period,
@@ -6379,11 +7724,8 @@ export default function App() {
             ...period.accounts,
             [personId]: {
               ...existing,
-              quantities: {
-                ...existing.quantities,
-                [productId]: nextTotalQty,
-              },
-              productsTotalAmount: nextProductsTotal,
+              quantities: recomputed.quantities,
+              productsTotalAmount: recomputed.productsTotalAmount,
               logs: nextLogs,
             },
           },
@@ -6403,7 +7745,7 @@ export default function App() {
 
   const handleAddCashCharge = (personId: string, amount: number) => {
     if (!appState || !Number.isFinite(amount) || amount <= 0) return;
-    const roundedAmount = Math.round(amount * 100) / 100;
+    const roundedAmount = roundMoney(amount);
     const person = appState.people.find((p) => p.id === personId);
     let updated = false;
 
@@ -6428,18 +7770,18 @@ export default function App() {
           totalAmount: roundedAmount,
         };
 
+        const nextLogs = [newLog, ...existing.logs];
+        const recomputed = recomputeAccountAggregatesFromLogs(nextLogs);
+
         return {
           ...period,
           accounts: {
             ...period.accounts,
             [personId]: {
               ...existing,
-              quantities: {
-                ...existing.quantities,
-                [CASH_PRODUCT_ID]: (existing.quantities[CASH_PRODUCT_ID] ?? 0) + 1,
-              },
-              productsTotalAmount: existing.productsTotalAmount + roundedAmount,
-              logs: [newLog, ...existing.logs],
+              quantities: recomputed.quantities,
+              productsTotalAmount: recomputed.productsTotalAmount,
+              logs: nextLogs,
             },
           },
         };
@@ -6461,7 +7803,7 @@ export default function App() {
 
   const handleAddCashPayment = (personId: string, amount: number) => {
     if (!appState || !Number.isFinite(amount) || amount <= 0) return;
-    const roundedAmount = Math.round(amount * 100) / 100;
+    const roundedAmount = roundMoney(amount);
     const person = appState.people.find((p) => p.id === personId);
     let updated = false;
 
@@ -6480,7 +7822,7 @@ export default function App() {
             ...period.accounts,
             [personId]: {
               ...existing,
-              paidAmount: existing.paidAmount + roundedAmount,
+              paidAmount: roundMoney(existing.paidAmount + roundedAmount),
             },
           },
         };
@@ -6502,7 +7844,7 @@ export default function App() {
 
   const handleClearTodayPerson = (personId: string) => {
     if (!appState) return;
-    const todayKey = getLocalDateKey(new Date());
+    const todayKey = currentDateKey || getLocalDateKey(new Date());
     const person = appState.people.find((p) => p.id === personId);
 
     setAppState((prev) => {
@@ -6514,25 +7856,15 @@ export default function App() {
         const existing = period.accounts[personId];
         if (!existing || existing.isClosed) return period;
 
-        const todayLogs = existing.logs.filter(
+        const hasTodayLogs = existing.logs.some(
           (l) => getLocalDateKey(l.timestamp) === todayKey
         );
-        if (todayLogs.length === 0) return period;
-
-        const nextQuantities = { ...existing.quantities };
-        let nextProductsTotal = existing.productsTotalAmount;
-
-        for (const log of todayLogs) {
-          nextQuantities[log.productId] = Math.max(
-            0,
-            (nextQuantities[log.productId] ?? 0) - log.deltaQty
-          );
-          nextProductsTotal = Math.max(0, nextProductsTotal - log.totalAmount);
-        }
+        if (!hasTodayLogs) return period;
 
         const pastLogs = existing.logs.filter(
           (l) => getLocalDateKey(l.timestamp) !== todayKey
         );
+        const recomputed = recomputeAccountAggregatesFromLogs(pastLogs);
 
         return {
           ...period,
@@ -6540,8 +7872,8 @@ export default function App() {
             ...period.accounts,
             [personId]: {
               ...existing,
-              quantities: nextQuantities,
-              productsTotalAmount: nextProductsTotal,
+              quantities: recomputed.quantities,
+              productsTotalAmount: recomputed.productsTotalAmount,
               logs: pastLogs,
             },
           },
@@ -6558,8 +7890,97 @@ export default function App() {
     });
 
     if (person) {
-      showToast(`${person.name} için bugünkü veri girişi temizlendi.`);
+      showToast(`${person.name} için yalnızca bugünkü veri girişi temizlendi.`);
     }
+  };
+
+  const handleSaveDayHistoryLogs = (
+    personId: string,
+    dateKey: string,
+    items: DayEditProductItem[],
+    cashAmount: number
+  ) => {
+    if (!appState) return;
+    const person = appState.people.find((p) => p.id === personId);
+    if (!person || person.isArchived) return;
+
+    const cleanDateTimestamp = `${dateKey}T12:00:00`;
+    const roundedCash = Math.max(0, roundMoney(cashAmount));
+
+    setAppState((prev) => {
+      if (!prev) return prev;
+      const updatedPeriods = prev.periods.map((period) => {
+        if (period.id !== prev.activePeriodId || period.status === 'closed') {
+          return period;
+        }
+        const existing = period.accounts[personId] ?? createEmptyAccount(personId, 0);
+        if (existing.isClosed) return period;
+
+        const otherDayLogs = existing.logs.filter(
+          (l) => getLocalDateKey(l.timestamp) !== dateKey
+        );
+
+        const newDayLogs: LedgerLogEntry[] = [];
+        items.forEach((item, idx) => {
+          const qty = roundQty(item.qty);
+          if (qty <= 0) return;
+          newDayLogs.push({
+            id: `log-edit-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: cleanDateTimestamp,
+            personId,
+            productId: item.productId,
+            productName: item.productName,
+            deltaQty: qty,
+            unitPrice: item.unitPrice,
+            totalAmount: roundMoney(qty * item.unitPrice),
+          });
+        });
+
+        if (roundedCash > 0) {
+          newDayLogs.push({
+            id: `log-cash-edit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: cleanDateTimestamp,
+            personId,
+            productId: CASH_PRODUCT_ID,
+            productName: 'NAKİT',
+            deltaQty: 1,
+            unitPrice: roundedCash,
+            totalAmount: roundedCash,
+          });
+        }
+
+        const nextLogs = [...newDayLogs, ...otherDayLogs].sort(
+          (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+        const recomputed = recomputeAccountAggregatesFromLogs(nextLogs);
+
+        return {
+          ...period,
+          accounts: {
+            ...period.accounts,
+            [personId]: {
+              ...existing,
+              quantities: recomputed.quantities,
+              productsTotalAmount: recomputed.productsTotalAmount,
+              logs: nextLogs,
+            },
+          },
+        };
+      });
+
+      return {
+        ...prev,
+        periods: recalculateSubsequentCarryOvers(
+          updatedPeriods,
+          prev.activePeriodId,
+          prev.people
+        ),
+      };
+    });
+
+    showToast(
+      `${person.name} · ${formatDateKeyToTurkish(dateKey)} tarihli işlem geçmişi güncellendi.`
+    );
   };
 
   const handleTogglePersonClosed = (personId: string) => {
@@ -6893,7 +8314,7 @@ export default function App() {
     let gross = 0;
     let paid = 0;
     let remaining = 0;
-    for (const person of appState.people) {
+    for (const person of activePeople) {
       const t = getAccountTotals(activePeriod.accounts[person.id]);
       gross += t.grossTotal;
       paid += t.paid;
@@ -6918,7 +8339,7 @@ export default function App() {
       { label: 'Toplam Ödenen', value: formatCurrency(paid) },
       { label: 'Devredecek Bakiye', value: formatCurrency(remaining) },
     ];
-  }, [activePeriod, appState]);
+  }, [activePeriod, activePeople, appState]);
 
   const handleSelectNavTab = useCallback((tab: ActiveTab) => {
     setActiveTab(tab);
@@ -7112,7 +8533,7 @@ export default function App() {
             key={`ledger-${ledgerResetKey}`}
             period={activePeriod}
             products={appState.products}
-            people={appState.people}
+            people={activePeople}
             selectedPersonId={selectedPersonId}
             currentDateKey={currentDateKey}
             onSelectPerson={setSelectedPersonId}
@@ -7133,8 +8554,10 @@ export default function App() {
 
         {activeTab === 'accounts' && (
           <AccountsView
+            periods={appState.periods}
             period={activePeriod}
-            people={appState.people}
+            people={activePeople}
+            products={appState.products}
             whatsappSentMap={whatsappSentMap}
             lastWhatsAppSentByPerson={appState.lastWhatsAppSentByPerson ?? {}}
             onUpdatePaidAmount={handleUpdatePaidAmount}
@@ -7147,18 +8570,21 @@ export default function App() {
                 periodLabel: activePeriod.label,
               })
             }
+            onNotify={showToast}
             currentTheme={currentTheme}
           />
         )}
 
         {activeTab === 'people' && (
           <PeopleManager
-            people={appState.people}
+            people={activePeople}
+            archivedPeople={archivedPeople}
             onAddPerson={handleAddPerson}
             onUpdatePerson={handleUpdatePerson}
             onRequestRemovePerson={(person) =>
               setPendingModal({ type: 'remove-person', person })
             }
+            onReactivatePerson={handleReactivatePerson}
             currentTheme={currentTheme}
           />
         )}
@@ -7179,7 +8605,9 @@ export default function App() {
           <HistoryView
             periods={appState.periods}
             period={activePeriod}
-            people={appState.people}
+            people={activePeople}
+            archivedPeople={archivedPeople}
+            products={appState.products}
             onSelectPeriod={handleSelectPeriod}
             onRequestReopenPeriod={() =>
               setPendingModal({
@@ -7188,13 +8616,15 @@ export default function App() {
                 periodLabel: activePeriod.label,
               })
             }
+            onSaveDayHistoryLogs={handleSaveDayHistoryLogs}
+            onReactivatePerson={handleReactivatePerson}
             currentTheme={currentTheme}
           />
         )}
 
         <BottomBackupAndDriveBar
           onExportExcel={() =>
-            exportPeriodToExcel(activePeriod, appState.people, appState.products)
+            exportPeriodToExcel(activePeriod, activePeople, appState.products)
           }
           onDownloadBackup={() => downloadJsonBackup(appState)}
           onImportBackup={handleImportBackup}
@@ -7241,7 +8671,7 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-3 text-xs text-white/80">
             <span>Aktif Dönem: {activePeriod.label}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">{appState.people.length} kişi</span>
+            <span className="font-mono tabular-nums">{activePeople.length} kişi</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">{appState.products.length} ürün</span>
             <span aria-hidden="true">·</span>
@@ -7305,14 +8735,14 @@ export default function App() {
 
       <ConfirmModal
         isOpen={pendingModal?.type === 'remove-person'}
-        title="Kişiyi Listeden Çıkar"
+        title="Kişiyi Arşive Taşı"
         description={
           pendingModal?.type === 'remove-person'
-            ? `"${pendingModal.person.name}" adlı kişiyi aktif listeden çıkarmak istediğinize emin misiniz?`
+            ? `"${pendingModal.person.name}" adlı kişi aktif listeden çıkarılıp İşlem Geçmişi altındaki Arşiv Kişileri bölümüne taşınacaktır. Geçmiş kayıtları salt okunur olarak saklanır ve istediğiniz zaman tekrar aktifleştirebilirsiniz.`
             : ''
         }
-        confirmLabel="Kişiyi Çıkar"
-        tone="danger"
+        confirmLabel="Arşive Taşı"
+        tone="warning"
         onConfirm={() => {
           if (pendingModal?.type === 'remove-person') {
             handleConfirmRemovePerson(pendingModal.person);
